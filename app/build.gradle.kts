@@ -1,7 +1,7 @@
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.compose)
-    id("cc.star0.wear.lib.cnwearoverlay")
+    id("cc.star0.wear.lib.cnwearoverlay") version "1.2.2"
 }
 
 android {

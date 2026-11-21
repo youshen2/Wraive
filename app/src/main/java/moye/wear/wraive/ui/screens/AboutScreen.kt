@@ -1,5 +1,7 @@
 package moye.wear.wraive.ui.screens
 
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.platform.LocalContext
 import android.os.Build
 import android.graphics.Bitmap
 import androidx.compose.foundation.Image
@@ -55,6 +57,8 @@ private const val SOURCE_URL = "https://github.com/youshen2/Wraive"
 
 @Composable
 fun AboutScreen() {
+    var showLicense by rememberSaveable { mutableStateOf(false) }
+    if (showLicense) CnWearOverlayLicenseDialog { showLicense = false }
     var showingSource by remember { mutableStateOf(false) }
     WearListScreen("关于软件") {
         item(key = "app-identity") { AppIdentity() }
@@ -66,6 +70,10 @@ fun AboutScreen() {
                 icon = Icons.Default.Code, secondary = SOURCE_URL.removePrefix("https://"))
         }
         item(key = "credits-section") { AboutSectionLabel("参考与致谢") }
+        item(key = "cnwearoverlay") {
+            WearActionButton("CN Wear Overlay 1.2.2 · Star_ZER0", { showLicense = true },
+                icon = Icons.Default.Code, secondary = "Apache-2.0 WITH LLVM-exception")
+        }
         item(key = "kelivo-credit") {
             AboutPanel("Kelivo", Icons.Default.Code) {
                 Text(tr("本应用参考了 Kelivo 项目，感谢其带来的启发。"),
@@ -200,5 +208,21 @@ private fun ChangelogBulletItem(text: String) {
     Row(modifier = Modifier.fillMaxWidth()) {
         Text("• ", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
         Text(tr(text), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurface)
+    }
+}
+
+@Composable
+private fun CnWearOverlayLicenseDialog(onDismiss: () -> Unit) {
+    val assets = LocalContext.current.assets
+    val paragraphs = remember(assets) {
+        assets.open("licenses/cnwearoverlay/LICENSE.txt").bufferedReader().use { it.readText() }
+            .trim().split("\n\n").map { paragraph -> paragraph.lineSequence().joinToString(" ") { it.trim() } }
+    }
+    Dialog(visible = true, onDismissRequest = onDismiss) {
+        WearListScreen("CN Wear Overlay", edgeButton = { WearBackButton(onDismiss) }) {
+            paragraphs.forEach { paragraph ->
+                item { Text(paragraph, style = MaterialTheme.typography.bodySmall) }
+            }
+        }
     }
 }

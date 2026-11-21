@@ -42,14 +42,14 @@ Wraive 使用 Kotlin 与 Jetpack Compose 构建，围绕手表的圆形屏幕、
 ### 构建调试版本
 
 ```bash
-git clone --recurse-submodules https://github.com/youshen2/Wraive.git
+git clone https://github.com/youshen2/Wraive.git
 cd Wraive
 ./gradlew :app:assembleDebug
 ```
 
 使用 Android Studio 打开项目时可由 IDE 配置 SDK 路径。命令行构建可通过 `ANDROID_HOME` 指定 SDK，或在本地 `local.properties` 中填写 `sdk.dir`。
 
-已有工作副本先运行 `git submodule update --init --recursive`，以获取构建所需的 CN Wear Overlay 插件。
+CN Wear Overlay 由 Gradle 从 Maven Central 获取。
 
 Windows 下使用 `gradlew.bat :app:assembleDebug`。调试 APK 输出至：
 
