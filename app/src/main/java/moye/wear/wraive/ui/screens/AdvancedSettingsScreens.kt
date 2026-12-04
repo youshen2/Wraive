@@ -1,6 +1,8 @@
 package moye.wear.wraive.ui.screens
 
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Chat
 import androidx.compose.material.icons.filled.Add
@@ -21,9 +23,10 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.input.ImeAction
 import androidx.wear.compose.material3.MaterialTheme
-import androidx.wear.compose.material3.SwitchButton
 import androidx.wear.compose.material3.Text
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import moye.wear.wraive.model.MessageSearchHit
 import moye.wear.wraive.model.AssistantProfile
@@ -38,12 +41,18 @@ import moye.wear.wraive.model.SpeechEngine
 import moye.wear.wraive.model.TranscriptionConfig
 import moye.wear.wraive.model.TranscriptionEngine
 import moye.wear.wraive.model.UsageSummary
+import moye.wear.wraive.ui.components.ConfirmActionDialog
 import moye.wear.wraive.ui.components.FullScreenEditor
 import moye.wear.wraive.ui.components.WearActionButton
+import moye.wear.wraive.ui.components.WearInfoCard
 import moye.wear.wraive.ui.components.WearListScreen
-import moye.wear.wraive.ui.components.WearSelectionField
+import moye.wear.wraive.ui.components.WearSectionHeader
 import moye.wear.wraive.ui.components.WearSelectionButton
+import moye.wear.wraive.ui.components.WearSelectionField
+import moye.wear.wraive.ui.components.WearSliderCard
+import moye.wear.wraive.ui.components.WearSwitchButton
 import moye.wear.wraive.ui.components.WearTextField
+import moye.wear.wraive.ui.components.formatCompactTokens
 import moye.wear.wraive.ui.tr
 import java.text.DateFormat
 import java.util.Date
@@ -158,7 +167,7 @@ private fun SpeechEditor(
     var model by remember(visible) { mutableStateOf(original.model) }
     var voice by remember(visible) { mutableStateOf(original.voice) }
     var language by remember(visible) { mutableStateOf(original.languageCode) }
-    var speed by remember(visible) { mutableStateOf(original.speed.toString()) }
+    var speed by remember(visible) { mutableStateOf(original.speed.coerceIn(0.5f, 2.0f)) }
     FullScreenEditor(
         visible = visible,
         title = "语音服务",
@@ -173,12 +182,12 @@ private fun SpeechEditor(
                     model = model.trim(),
                     voice = voice.trim(),
                     languageCode = language.trim().ifBlank { "zh-CN" },
-                    speed = speed.toFloatOrNull()?.coerceIn(0.5f, 2f) ?: 1f
+                    speed = ((speed * 10f).toInt() / 10f).coerceIn(0.5f, 2f)
                 )
             )
         }
     ) {
-        item {
+        surfaceItem {
             WearSelectionField("语音服务", engine, SpeechEngine.entries,
                 onSelect = { engine = it }, optionLabel = { it.displayName() })
         }
@@ -192,7 +201,17 @@ private fun SpeechEditor(
                 item { WearTextField(language, { language = it }, "语言代码") }
             }
         }
-        item { WearTextField(speed, { speed = it }, "语速 0.5–2.0") }
+        surfaceItem {
+            WearSliderCard(
+                label = "语速",
+                valueText = String.format("%.1fx", speed),
+                value = speed,
+                valueRange = 0.5f..2.0f,
+                steps = 14,
+                segmented = false,
+                onValueChange = { speed = it }
+            )
+        }
     }
 }
 
@@ -287,33 +306,18 @@ private fun PromptTransformEditor(
             item { Text(tr("正则表达式无效"), color = MaterialTheme.colorScheme.error) }
         }
         item { WearTextField(replacement, { replacement = it }, "替换内容", maxLines = 6) }
-        item {
-            SwitchButton(
-                checked = user,
-                onCheckedChange = { user = it },
-                label = { Text(tr("应用到用户消息")) },
-                modifier = Modifier.fillMaxWidth()
-            )
+        surfaceItem {
+            WearSwitchButton("应用到用户消息", user, { user = it })
         }
-        item {
-            SwitchButton(
-                checked = assistant,
-                onCheckedChange = { assistant = it },
-                label = { Text(tr("应用到助手消息")) },
-                modifier = Modifier.fillMaxWidth()
-            )
+        surfaceItem {
+            WearSwitchButton("应用到助手消息", assistant, { assistant = it })
         }
-        item {
-            SwitchButton(
-                checked = enabled,
-                onCheckedChange = { enabled = it },
-                label = { Text(tr("启用规则")) },
-                modifier = Modifier.fillMaxWidth()
-            )
+        surfaceItem {
+            WearSwitchButton("启用规则", enabled, { enabled = it })
         }
         onDelete?.let { action ->
-            item {
-                WearActionButton("删除规则", action, icon = Icons.Default.Delete, primary = true)
+            surfaceItem {
+                WearActionButton("删除规则", action, icon = Icons.Default.Delete, danger = true)
             }
         }
     }
@@ -328,9 +332,33 @@ fun GlobalSearchScreen(
     var results by remember { mutableStateOf<List<MessageSearchHit>>(emptyList()) }
     var searched by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
+    LaunchedEffect(query) {
+        val trimmed = query.trim()
+        if (trimmed.isEmpty()) {
+            results = emptyList()
+            searched = false
+            return@LaunchedEffect
+        }
+        delay(300)
+        results = search(trimmed)
+        searched = true
+    }
     WearListScreen("全局搜索") {
-        item { WearTextField(query, { query = it }, "搜索消息") }
-        item {
+        item(key = "search-input") {
+            WearTextField(
+                value = query,
+                onValueChange = { query = it },
+                label = "搜索消息",
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                keyboardActions = KeyboardActions(onSearch = {
+                    scope.launch {
+                        results = search(query)
+                        searched = true
+                    }
+                })
+            )
+        }
+        surfaceItem(key = "search-button") {
             WearActionButton(
                 "搜索",
                 {
@@ -344,10 +372,12 @@ fun GlobalSearchScreen(
             )
         }
         if (searched && results.isEmpty()) {
-            item { Text(tr("没有匹配结果"), color = MaterialTheme.colorScheme.onSurfaceVariant) }
+            surfaceItem(key = "no-results") {
+                WearInfoCard("没有匹配结果", "尝试更换关键词搜索。")
+            }
         }
         results.forEach { hit ->
-            item(key = hit.message.id) {
+            surfaceItem(key = hit.message.id) {
                 WearActionButton(
                     label = hit.conversation.title,
                     secondary = hit.message.content.ifBlank { hit.message.reasoning }.take(100),
@@ -370,35 +400,23 @@ fun UsageStatsScreen(
     WearListScreen("用量统计") {
         val value = summary
         if (value == null) {
-            item { Text(tr("正在统计…"), color = MaterialTheme.colorScheme.onSurfaceVariant) }
+            surfaceItem(key = "loading") {
+                WearInfoCard("正在统计…", "汇总历史请求与 Token 用量")
+            }
         } else {
-            item {
-                Text(
-                    "${value.totalTokens} tokens",
-                    style = MaterialTheme.typography.titleMedium,
-                    color = MaterialTheme.colorScheme.primary
+            surfaceItem(key = "total-card") {
+                WearInfoCard(
+                    title = "${formatCompactTokens(value.totalTokens)} tokens",
+                    description = "输入 ${value.inputTokens} · 输出 ${value.outputTokens} · 缓存 ${value.cachedTokens}\n" +
+                        "${value.requests} 次请求 · ${value.messages} 条消息 · ${value.conversations} 个会话\n" +
+                        "活跃 ${value.activeDays} 天 · 失败 ${value.failures} 次"
                 )
             }
-            item {
-                Text(
-                    tr("输入 ${value.inputTokens} · 输出 ${value.outputTokens} · 缓存 ${value.cachedTokens}"),
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
-            item {
-                Text(
-                    tr("${value.requests} 次请求 · ${value.messages} 条消息 · ${value.conversations} 个会话"),
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
-            item {
-                Text(
-                    tr("活跃 ${value.activeDays} 天 · 失败 ${value.failures} 次"),
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
+            if (value.daily.isNotEmpty()) {
+                surfaceItem(key = "daily-header") { WearSectionHeader("每日明细") }
             }
             value.daily.take(14).forEach { day ->
-                item(key = day.dayStart) {
+                surfaceItem(key = day.dayStart) {
                     WearActionButton(
                         label = DateFormat.getDateInstance(DateFormat.SHORT)
                             .format(Date(day.dayStart)),
@@ -408,8 +426,8 @@ fun UsageStatsScreen(
                 }
             }
         }
-        item {
-            WearActionButton("请求日志", onLogs, icon = Icons.Default.History)
+        surfaceItem(key = "logs") {
+            WearActionButton("请求日志", onLogs, icon = Icons.Default.History, primary = true)
         }
     }
 }
@@ -419,12 +437,15 @@ fun RequestLogsScreen(
     logs: List<RequestLog>,
     onClear: () -> Unit
 ) {
+    var confirmingClear by remember { mutableStateOf(false) }
     WearListScreen("请求日志") {
         if (logs.isEmpty()) {
-            item { Text(tr("还没有请求记录"), color = MaterialTheme.colorScheme.onSurfaceVariant) }
+            surfaceItem(key = "empty") {
+                WearInfoCard("还没有请求记录", "发送对话后将自动记录请求耗时与 Token 用量。")
+            }
         }
         logs.forEach { log ->
-            item(key = log.id) {
+            surfaceItem(key = log.id) {
                 WearActionButton(
                     label = "${log.modelId} · ${tr(log.status.displayName())}",
                     secondary = buildString {
@@ -439,11 +460,27 @@ fun RequestLogsScreen(
             }
         }
         if (logs.isNotEmpty()) {
-            item {
-                WearActionButton("清空日志", onClear, icon = Icons.Default.Delete, primary = true)
+            surfaceItem(key = "clear") {
+                WearActionButton(
+                    "清空日志",
+                    { confirmingClear = true },
+                    icon = Icons.Default.Delete,
+                    danger = true
+                )
             }
         }
     }
+    ConfirmActionDialog(
+        visible = confirmingClear,
+        title = "清空请求日志？",
+        message = "清空后，用量统计和历史日志将被重置。",
+        confirmLabel = "确认删除",
+        onDismiss = { confirmingClear = false },
+        onConfirm = {
+            confirmingClear = false
+            onClear()
+        }
+    )
 }
 
 private fun SpeechEngine.displayName(): String = when (this) {
@@ -670,13 +707,12 @@ private fun CloudBackupEditor(
         item { WearTextField(accessKey, { accessKey = it }, "Access Key ID") }
         item { WearTextField(secretKey, { secretKey = it }, "Secret Access Key", password = true) }
         item { WearTextField(password, { password = it }, "备份加密密码", password = true) }
-        item {
-            SwitchButton(
+        surfaceItem {
+            WearSwitchButton(
+                label = "Path-style 地址",
+                secondary = "MinIO、R2 等兼容服务常用",
                 checked = pathStyle,
-                onCheckedChange = { pathStyle = it },
-                label = { Text(tr("Path-style 地址")) },
-                secondaryLabel = { Text(tr("MinIO、R2 等兼容服务常用")) },
-                modifier = Modifier.fillMaxWidth()
+                onCheckedChange = { pathStyle = it }
             )
         }
     }
@@ -756,13 +792,8 @@ private fun NetworkProxyEditor(
             )
         }
     ) {
-        item {
-            SwitchButton(
-                checked = enabled,
-                onCheckedChange = { enabled = it },
-                label = { Text(tr("启用代理")) },
-                modifier = Modifier.fillMaxWidth()
-            )
+        surfaceItem {
+            WearSwitchButton("启用代理", enabled, { enabled = it })
         }
         item {
             WearSelectionField("代理类型", type, ProxyType.entries,

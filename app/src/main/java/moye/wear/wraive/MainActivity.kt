@@ -20,7 +20,8 @@ class MainActivity : ComponentActivity() {
             WraiveTheme(
                 dynamicColor = preferences.dynamicColor,
                 customFontPath = preferences.customFontPath,
-                localeTag = preferences.localeTag
+                localeTag = preferences.localeTag,
+                hapticsEnabled = preferences.hapticsEnabled
             ) {
                 AppScaffold { AppNavigation(graph) }
             }

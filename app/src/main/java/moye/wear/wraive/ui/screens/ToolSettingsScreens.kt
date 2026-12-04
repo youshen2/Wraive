@@ -26,10 +26,13 @@ import moye.wear.wraive.model.QuickPhrase
 import moye.wear.wraive.model.SearchProviderConfig
 import moye.wear.wraive.model.SearchProviderType
 import moye.wear.wraive.model.WorldBookEntry
+import moye.wear.wraive.ui.components.ConfirmActionDialog
 import moye.wear.wraive.ui.components.FullScreenEditor
 import moye.wear.wraive.ui.components.WearActionButton
+import moye.wear.wraive.ui.components.WearInfoCard
 import moye.wear.wraive.ui.components.WearListScreen
 import moye.wear.wraive.ui.components.WearSelectionField
+import moye.wear.wraive.ui.components.WearSliderCard
 import moye.wear.wraive.ui.components.WearTextField
 import moye.wear.wraive.ui.tr
 import java.util.UUID
@@ -44,7 +47,7 @@ fun SearchProvidersScreen(
     var editing by remember { mutableStateOf<SearchProviderConfig?>(null) }
     var showNew by remember { mutableStateOf(false) }
     WearListScreen("联网搜索") {
-        item {
+        surfaceItem(key = "add-search") {
             WearActionButton(
                 "添加搜索服务",
                 { showNew = true },
@@ -53,7 +56,7 @@ fun SearchProvidersScreen(
             )
         }
         providers.forEach { provider ->
-            item(key = provider.id) {
+            surfaceItem(key = provider.id) {
                 WearActionButton(
                     provider.name,
                     { editing = provider },
@@ -93,12 +96,13 @@ private fun SearchEditor(
     }
     var apiKey by remember(original?.id, visible) { mutableStateOf(original?.apiKey.orEmpty()) }
     var limit by remember(original?.id, visible) {
-        mutableStateOf((original?.resultLimit ?: 5).toString())
+        mutableStateOf((original?.resultLimit ?: 5).coerceIn(1, 20))
     }
     var headers by remember(original?.id, visible) {
         mutableStateOf(gson.toJson(original?.customHeaders ?: emptyMap<String, String>()))
     }
     var error by remember(original?.id, visible) { mutableStateOf<String?>(null) }
+    var confirmingDelete by remember(original?.id, visible) { mutableStateOf(false) }
     FullScreenEditor(
         visible = visible,
         title = original?.name ?: "添加搜索服务",
@@ -114,34 +118,55 @@ private fun SearchEditor(
                         type = type,
                         baseUrl = baseUrl.trim(),
                         apiKey = apiKey.trim(),
-                        resultLimit = limit.toIntOrNull()?.coerceIn(1, 20) ?: 5,
+                        resultLimit = limit.coerceIn(1, 20),
                         customHeaders = gson.fromJson(headers, headerType)
                     )
                 )
             }.onFailure { error = it.message }
         }
     ) {
-        item {
+        surfaceItem {
             WearSelectionField("搜索服务", type, SearchProviderType.entries,
                 onSelect = { type = it }, optionLabel = { it.displayName() })
         }
         item { WearTextField(name, { name = it }, "名称") }
         item { WearTextField(baseUrl, { baseUrl = it }, "API URL") }
         item { WearTextField(apiKey, { apiKey = it }, "API Key", password = true) }
-        item { WearTextField(limit, { limit = it }, "结果数量") }
+        surfaceItem {
+            WearSliderCard(
+                label = "结果数量",
+                valueText = "$limit",
+                value = limit.toFloat(),
+                valueRange = 1f..20f,
+                steps = 18,
+                segmented = false,
+                onValueChange = { limit = it.toInt().coerceIn(1, 20) }
+            )
+        }
         item { WearTextField(headers, { headers = it }, "自定义请求头 JSON", maxLines = 5) }
         error?.let { item { Text(it, color = MaterialTheme.colorScheme.error) } }
-        onDelete?.let { action ->
-            item {
+        onDelete?.let {
+            surfaceItem {
                 WearActionButton(
                     "删除搜索服务",
-                    action,
+                    { confirmingDelete = true },
                     icon = Icons.Default.Delete,
-                    primary = true
+                    danger = true
                 )
             }
         }
     }
+    ConfirmActionDialog(
+        visible = confirmingDelete,
+        title = "删除搜索服务？",
+        message = "删除后，这个搜索配置将无法恢复。",
+        confirmLabel = "确认删除",
+        onDismiss = { confirmingDelete = false },
+        onConfirm = {
+            confirmingDelete = false
+            onDelete?.invoke()
+        }
+    )
 }
 
 @Composable
@@ -154,7 +179,7 @@ fun McpServersScreen(
     var editing by remember { mutableStateOf<McpServerConfig?>(null) }
     var showNew by remember { mutableStateOf(false) }
     WearListScreen("MCP 工具") {
-        item {
+        surfaceItem(key = "add-mcp") {
             WearActionButton(
                 "添加远程 MCP",
                 { showNew = true },
@@ -162,14 +187,11 @@ fun McpServersScreen(
                 primary = true
             )
         }
-        item {
-            Text(
-                tr("Wear OS 支持 Streamable HTTP 与 SSE 远程服务器"),
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
+        surfaceItem(key = "mcp-info") {
+            WearInfoCard("远程 MCP", "Wear OS 支持 Streamable HTTP 与 SSE 远程服务器")
         }
         servers.forEach { server ->
-            item(key = server.id) {
+            surfaceItem(key = server.id) {
                 WearActionButton(
                     server.name,
                     { editing = server },
@@ -241,8 +263,8 @@ private fun McpEditor(
         item { WearTextField(headers, { headers = it }, "自定义请求头 JSON", maxLines = 5) }
         error?.let { item { Text(it, color = MaterialTheme.colorScheme.error) } }
         onDelete?.let { action ->
-            item {
-                WearActionButton("删除 MCP", action, icon = Icons.Default.Delete, primary = true)
+            surfaceItem {
+                WearActionButton("删除 MCP", action, icon = Icons.Default.Delete, danger = true)
             }
         }
     }
@@ -331,7 +353,7 @@ private fun MemoryEditor(
         }
         item { WearTextField(content, { content = it }, "记忆内容", maxLines = 10) }
         onDelete?.let { action ->
-            item { WearActionButton("删除记忆", action, icon = Icons.Default.Delete, primary = true) }
+            surfaceItem { WearActionButton("删除记忆", action, icon = Icons.Default.Delete, danger = true) }
         }
     }
 }
@@ -414,7 +436,7 @@ private fun WorldBookEditor(
         item { WearTextField(content, { content = it }, "注入内容", maxLines = 10) }
         item { WearTextField(priority, { priority = it }, "优先级") }
         onDelete?.let { action ->
-            item { WearActionButton("删除条目", action, icon = Icons.Default.Delete, primary = true) }
+            surfaceItem { WearActionButton("删除条目", action, icon = Icons.Default.Delete, danger = true) }
         }
     }
 }
@@ -495,7 +517,7 @@ private fun QuickPhraseEditor(
                 optionLabel = { id -> assistants.firstOrNull { it.id == id }?.name ?: "所有助手" })
         }
         onDelete?.let { action ->
-            item { WearActionButton("删除短语", action, icon = Icons.Default.Delete, primary = true) }
+            surfaceItem { WearActionButton("删除短语", action, icon = Icons.Default.Delete, danger = true) }
         }
     }
 }

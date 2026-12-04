@@ -1,5 +1,6 @@
 package moye.wear.wraive.model
 
+import com.google.gson.annotations.SerializedName
 import java.util.UUID
 
 enum class SpeechEngine { SYSTEM, OPENAI, ELEVENLABS, GOOGLE }
@@ -70,18 +71,35 @@ data class NetworkProxyConfig(
     }
 }
 
-enum class RequestStatus { RUNNING, SUCCEEDED, FAILED, CANCELLED }
+enum class RequestStatus {
+    @SerializedName(value = "RUNNING", alternate = ["g"]) RUNNING,
+    @SerializedName(value = "SUCCEEDED", alternate = ["h"]) SUCCEEDED,
+    @SerializedName(value = "FAILED", alternate = ["i"]) FAILED,
+    @SerializedName(value = "CANCELLED", alternate = ["j"]) CANCELLED
+}
 
 data class RequestLog(
+    @SerializedName(value = "id", alternate = ["a"])
     val id: String = UUID.randomUUID().toString(),
+    @SerializedName(value = "conversationId", alternate = ["b"])
     val conversationId: String,
+    @SerializedName(value = "providerId", alternate = ["c"])
     val providerId: String,
+    @SerializedName(value = "modelId", alternate = ["d"])
     val modelId: String,
+    @SerializedName("assistantId")
+    val assistantId: String? = null,
+    @SerializedName(value = "startedAt", alternate = ["e"])
     val startedAt: Long = System.currentTimeMillis(),
+    @SerializedName(value = "finishedAt", alternate = ["f"])
     val finishedAt: Long? = null,
+    @SerializedName(value = "status", alternate = ["g"])
     val status: RequestStatus = RequestStatus.RUNNING,
+    @SerializedName(value = "usage", alternate = ["h"])
     val usage: TokenUsage = TokenUsage(),
+    @SerializedName(value = "error", alternate = ["i"])
     val error: String? = null,
+    @SerializedName(value = "responsePreview", alternate = ["j"])
     val responsePreview: String = ""
 )
 

@@ -3,79 +3,87 @@ package moye.wear.wraive.ui.screens
 import android.Manifest
 import android.app.Activity
 import android.content.Intent
-import android.speech.RecognizerIntent
 import android.net.Uri
+import android.speech.RecognizerIntent
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.AttachFile
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.Stop
-import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.snapshotFlow
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.input.rotary.onPreRotaryScrollEvent
 import androidx.compose.ui.layout.onSizeChanged
-import androidx.compose.ui.Alignment
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.wear.compose.material3.Dialog
 import androidx.compose.ui.window.DialogProperties
+import androidx.wear.compose.foundation.hierarchicalFocusGroup
 import androidx.wear.compose.foundation.lazy.TransformingLazyColumn
 import androidx.wear.compose.foundation.lazy.rememberTransformingLazyColumnState
-import androidx.wear.compose.foundation.rotary.rotaryScrollable
-import androidx.wear.compose.foundation.hierarchicalFocusGroup
 import androidx.wear.compose.foundation.requestFocusOnHierarchyActive
+import androidx.wear.compose.foundation.rotary.rotaryScrollable
 import androidx.wear.compose.material3.ButtonDefaults
+import androidx.wear.compose.material3.ButtonGroup
+import androidx.wear.compose.material3.Dialog
 import androidx.wear.compose.material3.EdgeButton
 import androidx.wear.compose.material3.EdgeButtonDefaults
 import androidx.wear.compose.material3.EdgeButtonSize
-import androidx.wear.compose.material3.Icon
 import androidx.wear.compose.material3.FilledTonalIconButton
+import androidx.wear.compose.material3.Icon
 import androidx.wear.compose.material3.IconButtonDefaults
+import androidx.wear.compose.material3.LinearProgressIndicator
 import androidx.wear.compose.material3.ListHeader
 import androidx.wear.compose.material3.MaterialTheme
+import androidx.wear.compose.material3.ProgressIndicatorDefaults
 import androidx.wear.compose.material3.ScreenScaffold
 import androidx.wear.compose.material3.Text
-import androidx.wear.compose.material3.TimeText
 import androidx.wear.compose.material3.lazy.rememberTransformationSpec
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -85,12 +93,16 @@ import moye.wear.wraive.model.Conversation
 import moye.wear.wraive.model.QuickPhrase
 import moye.wear.wraive.model.TranscriptionConfig
 import moye.wear.wraive.model.TranscriptionEngine
+import moye.wear.wraive.ui.components.LocalItemTransformModifier
+import moye.wear.wraive.ui.components.LocalSurfaceTransformation
 import moye.wear.wraive.ui.components.MessageBubble
 import moye.wear.wraive.ui.components.MessagePart
-import moye.wear.wraive.ui.components.chatMessageItems
-import moye.wear.wraive.ui.components.rememberChatRotaryScrollableBehavior
 import moye.wear.wraive.ui.components.WearActionButton
 import moye.wear.wraive.ui.components.WearFisheyeScope
+import moye.wear.wraive.ui.components.WearSectionHeader
+import moye.wear.wraive.ui.components.chatMessageItems
+import moye.wear.wraive.ui.components.formatCompactTokens
+import moye.wear.wraive.ui.components.rememberChatRotaryScrollableBehavior
 import moye.wear.wraive.ui.components.rememberWearMultiFilePicker
 import moye.wear.wraive.ui.tr
 
@@ -110,7 +122,12 @@ fun ChatScreen(
     onSend: (String, List<Attachment>) -> Unit,
     onStop: () -> Unit,
     onMessageActions: (ChatMessage) -> Unit,
-    assistantName: String = ""
+    assistantName: String = "",
+    onRetry: ((ChatMessage) -> Unit)? = null,
+    onConversationActions: (() -> Unit)? = null,
+    dailyBudgetUsed: Long = 0L,
+    dailyBudgetLimit: Int? = null,
+    sessionBudgetLimit: Int? = null
 ) {
     val state = rememberLazyListState()
     val scope = rememberCoroutineScope()
@@ -121,11 +138,20 @@ fun ChatScreen(
     var followLatest by remember(conversation.id) { mutableStateOf(true) }
     var lastMessageLayoutRevision by remember(conversation.id) { mutableIntStateOf(0) }
     var expandedReasoningIds by rememberSaveable(conversation.id) { mutableStateOf(emptyList<String>()) }
+    val expandedReasoningSet = remember(expandedReasoningIds) { expandedReasoningIds.toSet() }
     val chatItems = remember(messages, expandedReasoningIds, showReasoning) {
         chatMessageItems(messages, expandedReasoningIds, showReasoning)
     }
+    val filteredQuickPhrases = remember(quickPhrases, conversation.assistantId) {
+        quickPhrases.filter { it.assistantId == null || it.assistantId == conversation.assistantId }
+    }
+    val sessionTokensUsed = remember(messages) {
+        messages.sumOf { it.usage.totalTokens.toLong() }
+    }
     val bottomIndex = if (messages.isEmpty()) 2 else chatItems.size + 1
     var showInput by remember { mutableStateOf(false) }
+    var draftText by rememberSaveable(conversation.id) { mutableStateOf("") }
+    var draftAttachments by remember(conversation.id) { mutableStateOf<List<Attachment>>(emptyList()) }
     val scrollConnection = remember(state) {
         object : NestedScrollConnection {
             override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
@@ -150,7 +176,6 @@ fun ChatScreen(
         ScreenScaffold(
             modifier = Modifier.fillMaxSize(),
             scrollState = state,
-            timeText = { TimeText() },
             edgeButton = {
                 val size = EdgeButtonSize.ExtraSmall
                 EdgeButton(
@@ -192,12 +217,34 @@ fun ChatScreen(
                 contentPadding = contentPadding
             ) {
                 item(key = "chat-title") {
-                    ListHeader(Modifier.fillMaxWidth().padding(bottom = 8.dp)) {
-                        Text(
-                            conversation.title,
-                            color = MaterialTheme.colorScheme.primary,
-                            style = MaterialTheme.typography.titleSmall,
-                            maxLines = 1
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(bottom = 8.dp)
+                            .then(
+                                if (onConversationActions != null && !conversation.temporary) {
+                                    Modifier.clickable(onClick = onConversationActions)
+                                } else {
+                                    Modifier
+                                }
+                            ),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        ListHeader(Modifier.fillMaxWidth()) {
+                            Text(
+                                conversation.title,
+                                color = MaterialTheme.colorScheme.primary,
+                                style = MaterialTheme.typography.titleSmall,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                        ChatBudgetBanner(
+                            sessionUsed = sessionTokensUsed,
+                            sessionLimit = sessionBudgetLimit,
+                            dailyUsed = dailyBudgetUsed,
+                            dailyLimit = dailyBudgetLimit
                         )
                     }
                 }
@@ -219,29 +266,37 @@ fun ChatScreen(
                     if (it.part == MessagePart.FULL) it.message.role else it.part
                 }) { item ->
                     val message = item.message
+                    val isLastMessage = message.id == messages.lastOrNull()?.id
                     MessageBubble(
                         message = message,
                         part = item.part,
                         reasoningText = item.reasoningText,
-                        reasoningExpanded = message.id in expandedReasoningIds,
+                        reasoningExpanded = message.id in expandedReasoningSet,
                         assistantName = assistantName,
                         showReasoning = showReasoning,
                         markdownEnabled = markdownEnabled,
                         onLongClick = { onMessageActions(message) },
+                        onRetry = if (onRetry != null && !generating && isLastMessage) {
+                            { onRetry(message) }
+                        } else null,
                         onReasoningToggle = {
-                            val expanding = message.id !in expandedReasoningIds
+                            val expanding = message.id !in expandedReasoningSet
                             if (expanding) followLatest = false
                             expandedReasoningIds = if (expanding) expandedReasoningIds + message.id
                                 else expandedReasoningIds - message.id
                         },
                         modifier = Modifier.testTag("message-${item.key}")
                             .onSizeChanged {
-                                if (message.id == messages.lastOrNull()?.id) lastMessageLayoutRevision++
+                                if (isLastMessage) lastMessageLayoutRevision++
                             }
-                            .padding(bottom = if (item.part == MessagePart.FULL || item.part == MessagePart.FOOTER) 8.dp else 0.dp)
+                            .padding(
+                                bottom = if (item.part == MessagePart.FULL || item.part == MessagePart.FOOTER) 8.dp else 0.dp
+                            )
                     )
                 }
-                item(key = "chat-bottom") { Spacer(Modifier.fillMaxWidth().height(8.dp).testTag("chat-bottom")) }
+                item(key = "chat-bottom") {
+                    Spacer(Modifier.fillMaxWidth().height(8.dp).testTag("chat-bottom"))
+                }
             }
         }
         if (!followLatest && !state.isScrollInProgress) {
@@ -259,7 +314,7 @@ fun ChatScreen(
                     )
                     .size(40.dp)
                     .testTag("chat-jump-to-bottom"),
-                shapes = IconButtonDefaults.shapes(CircleShape)
+                shapes = IconButtonDefaults.animatedShapes()
             ) {
                 Icon(Icons.Default.KeyboardArrowDown, contentDescription = tr("回到最新消息"))
             }
@@ -267,9 +322,11 @@ fun ChatScreen(
     }
     ChatInputDialog(
         visible = showInput,
-        quickPhrases = quickPhrases.filter {
-            it.assistantId == null || it.assistantId == conversation.assistantId
-        },
+        text = draftText,
+        onTextChange = { draftText = it },
+        attachments = draftAttachments,
+        onAttachmentsChange = { draftAttachments = it },
+        quickPhrases = filteredQuickPhrases,
         readAttachment = readAttachment,
         transcriptionConfig = transcriptionConfig,
         startRecording = startRecording,
@@ -281,6 +338,8 @@ fun ChatScreen(
         },
         onSend = { text, attachments ->
             cancelRecording()
+            draftText = ""
+            draftAttachments = emptyList()
             followLatest = true
             showInput = false
             onSend(text, attachments)
@@ -289,8 +348,56 @@ fun ChatScreen(
 }
 
 @Composable
+private fun ChatBudgetBanner(
+    sessionUsed: Long,
+    sessionLimit: Int?,
+    dailyUsed: Long,
+    dailyLimit: Int?
+) {
+    val activeBudget = when {
+        sessionLimit != null && sessionLimit > 0 -> Triple("会话预算", sessionUsed, sessionLimit)
+        dailyLimit != null && dailyLimit > 0 -> Triple("今日预算", dailyUsed, dailyLimit)
+        else -> null
+    } ?: return
+    val (label, used, limit) = activeBudget
+    val ratio = (used.toFloat() / limit.toFloat()).coerceIn(0f, 1f)
+    val tint = when {
+        used >= limit -> MaterialTheme.colorScheme.error
+        ratio >= 0.8f -> MaterialTheme.colorScheme.tertiary
+        else -> MaterialTheme.colorScheme.primary
+    }
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 24.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(3.dp)
+    ) {
+        Text(
+            text = "${tr(label)} ${formatCompactTokens(used)} / ${formatCompactTokens(limit.toLong())}",
+            style = MaterialTheme.typography.labelSmall,
+            color = tint,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+        LinearProgressIndicator(
+            progress = { ratio },
+            colors = ProgressIndicatorDefaults.colors(
+                indicatorColor = tint,
+                trackColor = MaterialTheme.colorScheme.surfaceContainerHigh
+            ),
+            modifier = Modifier.fillMaxWidth()
+        )
+    }
+}
+
+@Composable
 private fun ChatInputDialog(
     visible: Boolean,
+    text: String,
+    onTextChange: (String) -> Unit,
+    attachments: List<Attachment>,
+    onAttachmentsChange: (List<Attachment>) -> Unit,
     quickPhrases: List<QuickPhrase>,
     readAttachment: suspend (Uri) -> List<Attachment>,
     transcriptionConfig: TranscriptionConfig,
@@ -301,8 +408,6 @@ private fun ChatInputDialog(
     onSend: (String, List<Attachment>) -> Unit
 ) {
     if (!visible) return
-    var text by remember(visible) { mutableStateOf("") }
-    var attachments by remember(visible) { mutableStateOf<List<Attachment>>(emptyList()) }
     var attachmentError by remember(visible) { mutableStateOf<String?>(null) }
     var recording by remember(visible) { mutableStateOf(false) }
     var transcribing by remember(visible) { mutableStateOf(false) }
@@ -321,7 +426,11 @@ private fun ChatInputDialog(
             val recognized = result.data
                 ?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)
                 ?.firstOrNull()
-            if (!recognized.isNullOrBlank()) text = recognized
+            if (!recognized.isNullOrBlank()) {
+                onTextChange(
+                    listOf(text, recognized).filter(String::isNotBlank).joinToString(" ")
+                )
+            }
         }
     }
     val recordPermission = rememberLauncherForActivityResult(
@@ -340,7 +449,7 @@ private fun ChatInputDialog(
             attachmentError = null
             readingAttachments = true
             runCatching { uris.flatMap { readAttachment(it) } }
-                .onSuccess { attachments = attachments + it }
+                .onSuccess { onAttachmentsChange(attachments + it) }
                 .onFailure { attachmentError = it.message }
             readingAttachments = false
         }
@@ -350,6 +459,40 @@ private fun ChatInputDialog(
     val submit = {
         if (canSend) {
             onSend(text.trim(), attachments)
+        }
+    }
+    val triggerVoice: () -> Unit = {
+        if (transcriptionConfig.engine == TranscriptionEngine.SYSTEM) {
+            voiceLauncher.launch(
+                Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+                    putExtra(
+                        RecognizerIntent.EXTRA_LANGUAGE_MODEL,
+                        RecognizerIntent.LANGUAGE_MODEL_FREE_FORM
+                    )
+                    putExtra(
+                        RecognizerIntent.EXTRA_LANGUAGE,
+                        transcriptionConfig.languageCode
+                    )
+                    putExtra(RecognizerIntent.EXTRA_PROMPT, voicePrompt)
+                }
+            )
+        } else if (recording) {
+            recording = false
+            transcribing = true
+            scope.launch {
+                runCatching { stopAndTranscribe(transcriptionConfig) }
+                    .onSuccess { recognized ->
+                        onTextChange(
+                            listOf(text, recognized)
+                                .filter(String::isNotBlank)
+                                .joinToString(" ")
+                        )
+                    }
+                    .onFailure { attachmentError = it.message }
+                transcribing = false
+            }
+        } else {
+            recordPermission.launch(Manifest.permission.RECORD_AUDIO)
         }
     }
     Dialog(
@@ -392,13 +535,20 @@ private fun ChatInputDialog(
                     rotaryScrollableBehavior = rememberChatRotaryScrollableBehavior(listState)
                 ) {
                     with(WearFisheyeScope(this, transformationSpec, isRound)) {
-                        item {
-                            ListHeader(Modifier.fillMaxWidth()) { Text(tr("输入消息")) }
+                        surfaceItem(key = "input-header") {
+                            ListHeader(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .then(LocalItemTransformModifier.current),
+                                transformation = LocalSurfaceTransformation.current
+                            ) {
+                                Text(tr("输入消息"))
+                            }
                         }
-                        item {
+                        item(key = "input-field") {
                             OutlinedTextField(
                                 value = text,
-                                onValueChange = { text = it },
+                                onValueChange = onTextChange,
                                 placeholder = { Text(tr("输入内容")) },
                                 minLines = 3,
                                 maxLines = 8,
@@ -416,86 +566,121 @@ private fun ChatInputDialog(
                                 modifier = Modifier.fillMaxWidth().focusRequester(focusRequester)
                             )
                         }
-                        item {
-                            WearActionButton(
-                                label = when {
-                                    transcribing -> "正在转写…"
-                                    recording -> "停止并转写"
-                                    else -> "语音输入"
-                                },
-                                secondary = when (transcriptionConfig.engine) {
-                                    TranscriptionEngine.SYSTEM -> "系统识别"
-                                    TranscriptionEngine.OPENAI -> "OpenAI 兼容"
-                                    TranscriptionEngine.GOOGLE -> "Google Cloud"
-                                },
-                                icon = Icons.Default.Mic,
-                                onClick = {
-                                    if (transcriptionConfig.engine == TranscriptionEngine.SYSTEM) {
-                                        voiceLauncher.launch(
-                                            Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
-                                                putExtra(
-                                                    RecognizerIntent.EXTRA_LANGUAGE_MODEL,
-                                                    RecognizerIntent.LANGUAGE_MODEL_FREE_FORM
-                                                )
-                                                putExtra(
-                                                    RecognizerIntent.EXTRA_LANGUAGE,
-                                                    transcriptionConfig.languageCode
-                                                )
-                                                putExtra(RecognizerIntent.EXTRA_PROMPT, voicePrompt)
+                        surfaceItem(key = "input-quick-actions") {
+                            val voiceInteraction = remember { MutableInteractionSource() }
+                            val attachInteraction = remember { MutableInteractionSource() }
+                            ButtonGroup(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .then(LocalItemTransformModifier.current),
+                                contentPadding = PaddingValues(0.dp),
+                                spacing = 6.dp,
+                                transformation = LocalSurfaceTransformation.current
+                            ) {
+                                FilledTonalIconButton(
+                                    onClick = triggerVoice,
+                                    enabled = !transcribing && !readingAttachments,
+                                    interactionSource = voiceInteraction,
+                                    shapes = IconButtonDefaults.animatedShapes(),
+                                    colors = if (recording) {
+                                        IconButtonDefaults.filledIconButtonColors(
+                                            containerColor = MaterialTheme.colorScheme.errorContainer,
+                                            contentColor = MaterialTheme.colorScheme.onErrorContainer
+                                        )
+                                    } else {
+                                        IconButtonDefaults.filledTonalIconButtonColors()
+                                    },
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .animateWidth(voiceInteraction)
+                                        .heightIn(min = 48.dp)
+                                ) {
+                                    Icon(
+                                        if (recording) Icons.Default.Stop else Icons.Default.Mic,
+                                        contentDescription = tr(
+                                            when {
+                                                transcribing -> "正在转写…"
+                                                recording -> "停止并转写"
+                                                else -> "语音输入"
                                             }
                                         )
-                                    } else if (recording) {
-                                        recording = false
-                                        transcribing = true
-                                        scope.launch {
-                                            runCatching { stopAndTranscribe(transcriptionConfig) }
-                                                .onSuccess { recognized ->
-                                                    text = listOf(text, recognized)
-                                                        .filter(String::isNotBlank)
-                                                        .joinToString(" ")
-                                                }
-                                                .onFailure { attachmentError = it.message }
-                                            transcribing = false
-                                        }
-                                    } else {
-                                        recordPermission.launch(Manifest.permission.RECORD_AUDIO)
-                                    }
-                                },
-                                enabled = !transcribing && !readingAttachments
-                            )
-                        }
-                        item {
-                            WearActionButton(
-                                label = if (readingAttachments) "正在读取附件…" else "添加附件",
-                                secondary = if (attachments.isEmpty()) null else {
-                                    attachments.joinToString { it.name }
-                                },
-                                icon = Icons.Default.AttachFile,
-                                onClick = { attachmentLauncher.launch(arrayOf("*/*")) },
-                                enabled = !inputBusy
-                            )
-                        }
-                        attachmentError?.let { error ->
-                            item { Text(error, color = MaterialTheme.colorScheme.error) }
-                        }
-                        if (quickPhrases.isNotEmpty()) {
-                            item {
-                                Text(
-                                    tr("快捷短语"),
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
-                            quickPhrases.forEach { phrase ->
-                                item(key = phrase.id) {
-                                    WearActionButton(
-                                        label = phrase.title,
-                                        secondary = phrase.content,
-                                        onClick = { text = phrase.content }
+                                    )
+                                }
+                                FilledTonalIconButton(
+                                    onClick = { attachmentLauncher.launch(arrayOf("*/*")) },
+                                    enabled = !inputBusy,
+                                    interactionSource = attachInteraction,
+                                    shapes = IconButtonDefaults.animatedShapes(),
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .animateWidth(attachInteraction)
+                                        .heightIn(min = 48.dp)
+                                ) {
+                                    Icon(
+                                        Icons.Default.AttachFile,
+                                        contentDescription = tr(
+                                            if (readingAttachments) "正在读取附件…" else "添加附件"
+                                        )
                                     )
                                 }
                             }
                         }
-                        item { Spacer(Modifier.height(36.dp)) }
+                        if (recording || transcribing || readingAttachments) {
+                            item(key = "input-busy-status") {
+                                Text(
+                                    text = tr(
+                                        when {
+                                            transcribing -> "正在转写…"
+                                            recording -> "正在录音，再次点击停止并转写"
+                                            else -> "正在读取附件…"
+                                        }
+                                    ),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = if (recording) {
+                                        MaterialTheme.colorScheme.error
+                                    } else {
+                                        MaterialTheme.colorScheme.primary
+                                    },
+                                    textAlign = TextAlign.Center,
+                                    modifier = Modifier.fillMaxWidth()
+                                )
+                            }
+                        }
+                        attachments.forEach { attachment ->
+                            surfaceItem(key = "attachment-${attachment.id}") {
+                                WearActionButton(
+                                    label = attachment.name,
+                                    secondary = "点击移除附件",
+                                    icon = Icons.Default.Close,
+                                    onClick = {
+                                        onAttachmentsChange(
+                                            attachments.filterNot { it.id == attachment.id }
+                                        )
+                                    },
+                                    enabled = !inputBusy
+                                )
+                            }
+                        }
+                        attachmentError?.let { error ->
+                            item(key = "attachment-error") {
+                                Text(error, color = MaterialTheme.colorScheme.error)
+                            }
+                        }
+                        if (quickPhrases.isNotEmpty()) {
+                            surfaceItem(key = "quick-phrases-header") {
+                                WearSectionHeader("快捷短语")
+                            }
+                            quickPhrases.forEach { phrase ->
+                                surfaceItem(key = phrase.id) {
+                                    WearActionButton(
+                                        label = phrase.title,
+                                        secondary = phrase.content,
+                                        onClick = { onTextChange(phrase.content) }
+                                    )
+                                }
+                            }
+                        }
+                        item(key = "input-bottom-spacer") { Spacer(Modifier.height(36.dp)) }
                     }
                 }
             }

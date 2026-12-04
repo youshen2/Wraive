@@ -8,10 +8,12 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import moye.wear.wraive.model.AssistantProfile
+import moye.wear.wraive.model.BudgetLimitAction
 import moye.wear.wraive.model.ChatMessage
 import moye.wear.wraive.model.Conversation
 import moye.wear.wraive.model.CloudBackupConfig
@@ -24,6 +26,7 @@ import moye.wear.wraive.model.NetworkProxyConfig
 import moye.wear.wraive.model.PromptTransform
 import moye.wear.wraive.model.ProviderConfig
 import moye.wear.wraive.model.QuickPhrase
+import moye.wear.wraive.model.ReasoningEffort
 import moye.wear.wraive.model.RequestLog
 import moye.wear.wraive.model.RequestStatus
 import moye.wear.wraive.model.SearchProviderConfig
@@ -47,7 +50,8 @@ class AppRepository(
     private val generatedImagesDir = File(context.filesDir, "generated_images")
     private val temporaryImagesDir = File(context.cacheDir, "generated_images")
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-    private val messageRevision = MutableStateFlow(0L)
+    private val messageRevisions = MutableStateFlow<Map<String, Long>>(emptyMap())
+    private val globalMessageRevision = MutableStateFlow(0L)
 
     private val _providers = MutableStateFlow<List<ProviderConfig>>(emptyList())
     val providers: StateFlow<List<ProviderConfig>> = _providers
@@ -101,13 +105,38 @@ class AppRepository(
         }
     }
 
-    fun observeMessages(conversationId: String) = messageRevision.map {
-        withContext(Dispatchers.IO) {
-            load(
-                WraiveDatabase.KIND_MESSAGE,
-                ChatMessage::class.java,
-                conversationId
-            )
+    fun observeMessages(conversationId: String) = kotlinx.coroutines.flow.combine(
+        messageRevisions.map { it[conversationId] ?: 0L }.distinctUntilChanged(),
+        globalMessageRevision
+    ) { convRev, globalRev -> convRev to globalRev }
+        .distinctUntilChanged()
+        .map {
+            withContext(Dispatchers.IO) {
+                load(
+                    WraiveDatabase.KIND_MESSAGE,
+                    ChatMessage::class.java,
+                    conversationId
+                )
+            }
+        }
+
+    private fun bumpConversationMessages(conversationId: String) {
+        val current = messageRevisions.value
+        messageRevisions.value = current + (conversationId to ((current[conversationId] ?: 0L) + 1L))
+    }
+
+    fun dailyAssistantTokens(assistantId: String): Long {
+        val zone = ZoneId.systemDefault()
+        val todayStart = Instant.now().atZone(zone).toLocalDate()
+            .atStartOfDay(zone).toInstant().toEpochMilli()
+        val convAssistantMap = _conversations.value.associate { it.id to it.assistantId }
+        return _requestLogs.value.sumOf { log ->
+            val owner = log.assistantId ?: convAssistantMap[log.conversationId]
+            if (owner == assistantId && log.startedAt >= todayStart) {
+                log.usage.totalTokens.toLong()
+            } else {
+                0L
+            }
         }
     }
 
@@ -141,15 +170,17 @@ class AppRepository(
 
     suspend fun replaceProviderModels(providerId: String, models: List<ModelConfig>) =
         withContext(Dispatchers.IO) {
-            database.deleteChildren(WraiveDatabase.KIND_MODEL, providerId)
-            models.forEach { model ->
-                put(
-                    WraiveDatabase.KIND_MODEL,
-                    model.storageId(),
-                    model,
-                    parentId = providerId,
-                    sortOrder = model.sortOrder
-                )
+            database.inTransaction {
+                database.deleteChildren(WraiveDatabase.KIND_MODEL, providerId)
+                models.forEach { model ->
+                    put(
+                        WraiveDatabase.KIND_MODEL,
+                        model.storageId(),
+                        model,
+                        parentId = providerId,
+                        sortOrder = model.sortOrder
+                    )
+                }
             }
             refreshModels()
         }
@@ -189,9 +220,11 @@ class AppRepository(
 
     suspend fun deleteConversation(id: String) = withContext(Dispatchers.IO) {
         deleteOwnedAttachments(messages(id))
-        database.deleteChildren(WraiveDatabase.KIND_MESSAGE, id)
-        database.delete(WraiveDatabase.KIND_CONVERSATION, id)
-        messageRevision.value++
+        database.inTransaction {
+            database.deleteChildren(WraiveDatabase.KIND_MESSAGE, id)
+            database.delete(WraiveDatabase.KIND_CONVERSATION, id)
+        }
+        bumpConversationMessages(id)
         refreshConversations()
     }
 
@@ -205,15 +238,20 @@ class AppRepository(
                     parentId = message.conversationId,
                     updatedAt = message.createdAt
                 )
-                messageRevision.value++
+                bumpConversationMessages(message.conversationId)
             }
         }
 
     suspend fun deleteMessage(id: String) = withContext(Dispatchers.IO) {
-        load(WraiveDatabase.KIND_MESSAGE, ChatMessage::class.java)
-            .firstOrNull { it.id == id }?.let { deleteOwnedAttachments(listOf(it)) }
+        val existing = database.getById(WraiveDatabase.KIND_MESSAGE, id)
+            ?.let { gson.fromJson(it, ChatMessage::class.java) }
+        existing?.let { deleteOwnedAttachments(listOf(it)) }
         database.delete(WraiveDatabase.KIND_MESSAGE, id)
-        messageRevision.value++
+        if (existing != null) {
+            bumpConversationMessages(existing.conversationId)
+        } else {
+            globalMessageRevision.value++
+        }
     }
 
     suspend fun deleteMessagesFrom(
@@ -231,7 +269,7 @@ class AppRepository(
             timestamp,
             inclusive
         )
-        messageRevision.value++
+        bumpConversationMessages(conversationId)
     }
 
     suspend fun messages(conversationId: String): List<ChatMessage> = withContext(Dispatchers.IO) {
@@ -418,7 +456,7 @@ class AppRepository(
             .sortedByDescending(DailyUsage::dayStart)
         UsageSummary(
             conversations = _conversations.value.size,
-            messages = load(WraiveDatabase.KIND_MESSAGE, ChatMessage::class.java).size,
+            messages = database.count(WraiveDatabase.KIND_MESSAGE),
             requests = logs.count { it.status != RequestStatus.RUNNING },
             inputTokens = logs.sumOf { it.usage.inputTokens.toLong() },
             outputTokens = logs.sumOf { it.usage.outputTokens.toLong() },
@@ -452,109 +490,111 @@ class AppRepository(
 
     suspend fun restore(snapshot: RepositorySnapshot) = withContext(Dispatchers.IO) {
         deleteOwnedAttachments(load(WraiveDatabase.KIND_MESSAGE, ChatMessage::class.java))
-        database.clearAll()
-        snapshot.providers.forEach { provider ->
-            secrets.put(
-                SECRET_PROVIDER,
-                provider.id,
-                provider.availableApiKeys().joinToString("\n")
-            )
+        database.inTransaction {
+            database.clearAll()
+            snapshot.providers.forEach { provider ->
+                secrets.put(
+                    SECRET_PROVIDER,
+                    provider.id,
+                    provider.availableApiKeys().joinToString("\n")
+                )
+                put(
+                    WraiveDatabase.KIND_PROVIDER,
+                    provider.id,
+                    provider.copy(apiKey = "", apiKeys = emptyList()),
+                    sortOrder = provider.sortOrder
+                )
+            }
+            snapshot.models.forEach { model ->
+                put(
+                    WraiveDatabase.KIND_MODEL,
+                    model.storageId(),
+                    model,
+                    parentId = model.providerId,
+                    sortOrder = model.sortOrder
+                )
+            }
+            snapshot.assistants.forEach { assistant ->
+                put(
+                    WraiveDatabase.KIND_ASSISTANT,
+                    assistant.id,
+                    assistant,
+                    sortOrder = assistant.sortOrder
+                )
+            }
+            snapshot.conversations.forEach { conversation ->
+                put(
+                    WraiveDatabase.KIND_CONVERSATION,
+                    conversation.id,
+                    conversation,
+                    parentId = conversation.assistantId,
+                    updatedAt = conversation.updatedAt
+                )
+            }
+            snapshot.messages.forEach { message ->
+                put(
+                    WraiveDatabase.KIND_MESSAGE,
+                    message.id,
+                    message,
+                    parentId = message.conversationId,
+                    updatedAt = message.createdAt
+                )
+            }
+            snapshot.memories.forEach { entry ->
+                put(WraiveDatabase.KIND_MEMORY, entry.id, entry, parentId = entry.assistantId)
+            }
+            snapshot.worldBookEntries.forEach { entry ->
+                put(
+                    WraiveDatabase.KIND_WORLD_BOOK,
+                    entry.id,
+                    entry,
+                    parentId = entry.bookId,
+                    sortOrder = -entry.priority
+                )
+            }
+            snapshot.quickPhrases.forEach { phrase ->
+                put(
+                    WraiveDatabase.KIND_QUICK_PHRASE,
+                    phrase.id,
+                    phrase,
+                    parentId = phrase.assistantId,
+                    sortOrder = phrase.sortOrder
+                )
+            }
+            snapshot.searchProviders.forEach { provider ->
+                secrets.put(SECRET_SEARCH, provider.id, provider.apiKey)
+                put(
+                    WraiveDatabase.KIND_SEARCH_PROVIDER,
+                    provider.id,
+                    provider.copy(apiKey = "")
+                )
+            }
+            snapshot.mcpServers.forEach { server ->
+                put(WraiveDatabase.KIND_MCP_SERVER, server.id, server)
+            }
+            snapshot.promptTransforms.forEach { transform ->
+                put(WraiveDatabase.KIND_PROMPT_TRANSFORM, transform.id, transform)
+            }
+            secrets.put(SECRET_SPEECH, snapshot.speechConfig.id, snapshot.speechConfig.apiKey)
             put(
-                WraiveDatabase.KIND_PROVIDER,
-                provider.id,
-                provider.copy(apiKey = "", apiKeys = emptyList()),
-                sortOrder = provider.sortOrder
+                WraiveDatabase.KIND_SPEECH_CONFIG,
+                snapshot.speechConfig.id,
+                snapshot.speechConfig.copy(apiKey = "")
             )
-        }
-        snapshot.models.forEach { model ->
-            put(
-                WraiveDatabase.KIND_MODEL,
-                model.storageId(),
-                model,
-                parentId = model.providerId,
-                sortOrder = model.sortOrder
-            )
-        }
-        snapshot.assistants.forEach { assistant ->
-            put(
-                WraiveDatabase.KIND_ASSISTANT,
-                assistant.id,
-                assistant,
-                sortOrder = assistant.sortOrder
-            )
-        }
-        snapshot.conversations.forEach { conversation ->
-            put(
-                WraiveDatabase.KIND_CONVERSATION,
-                conversation.id,
-                conversation,
-                parentId = conversation.assistantId,
-                updatedAt = conversation.updatedAt
-            )
-        }
-        snapshot.messages.forEach { message ->
-            put(
-                WraiveDatabase.KIND_MESSAGE,
-                message.id,
-                message,
-                parentId = message.conversationId,
-                updatedAt = message.createdAt
-            )
-        }
-        snapshot.memories.forEach { entry ->
-            put(WraiveDatabase.KIND_MEMORY, entry.id, entry, parentId = entry.assistantId)
-        }
-        snapshot.worldBookEntries.forEach { entry ->
-            put(
-                WraiveDatabase.KIND_WORLD_BOOK,
-                entry.id,
-                entry,
-                parentId = entry.bookId,
-                sortOrder = -entry.priority
-            )
-        }
-        snapshot.quickPhrases.forEach { phrase ->
-            put(
-                WraiveDatabase.KIND_QUICK_PHRASE,
-                phrase.id,
-                phrase,
-                parentId = phrase.assistantId,
-                sortOrder = phrase.sortOrder
-            )
-        }
-        snapshot.searchProviders.forEach { provider ->
-            secrets.put(SECRET_SEARCH, provider.id, provider.apiKey)
-            put(
-                WraiveDatabase.KIND_SEARCH_PROVIDER,
-                provider.id,
-                provider.copy(apiKey = "")
-            )
-        }
-        snapshot.mcpServers.forEach { server ->
-            put(WraiveDatabase.KIND_MCP_SERVER, server.id, server)
-        }
-        snapshot.promptTransforms.forEach { transform ->
-            put(WraiveDatabase.KIND_PROMPT_TRANSFORM, transform.id, transform)
-        }
-        secrets.put(SECRET_SPEECH, snapshot.speechConfig.id, snapshot.speechConfig.apiKey)
-        put(
-            WraiveDatabase.KIND_SPEECH_CONFIG,
-            snapshot.speechConfig.id,
-            snapshot.speechConfig.copy(apiKey = "")
-        )
-        snapshot.requestLogs.forEach { log ->
-            put(
-                WraiveDatabase.KIND_REQUEST_LOG,
-                log.id,
-                log,
-                parentId = log.conversationId,
-                updatedAt = log.finishedAt ?: log.startedAt
-            )
+            snapshot.requestLogs.forEach { log ->
+                put(
+                    WraiveDatabase.KIND_REQUEST_LOG,
+                    log.id,
+                    log,
+                    parentId = log.conversationId,
+                    updatedAt = log.finishedAt ?: log.startedAt
+                )
+            }
         }
         upsertCloudBackupConfig(snapshot.cloudBackupConfig)
         upsertNetworkProxyConfig(snapshot.networkProxyConfig)
         upsertTranscriptionConfig(snapshot.transcriptionConfig)
-        messageRevision.value++
+        globalMessageRevision.value++
         refreshAll()
         seedDefaults()
     }
@@ -645,10 +685,22 @@ class AppRepository(
     private fun refreshAssistants() {
         _assistants.value = load(WraiveDatabase.KIND_ASSISTANT, AssistantProfile::class.java)
             .map { assistant ->
+                @Suppress("USELESS_ELVIS")
+                val effort = (assistant.reasoningEffort as ReasoningEffort?) ?: ReasoningEffort.AUTO
+                @Suppress("USELESS_ELVIS")
+                val limitAction = (assistant.budgetLimitAction as BudgetLimitAction?) ?: BudgetLimitAction.WARN
+                @Suppress("USELESS_ELVIS")
+                val stopSeqs = (assistant.stopSequences as List<String>?).orEmpty()
                 assistant.copy(
                     name = assistant.name.orEmpty().ifBlank { "Assistant" },
                     description = assistant.description.orEmpty(),
                     systemPrompt = assistant.systemPrompt.orEmpty(),
+                    topP = assistant.topP.takeIf { it > 0.0 }?.coerceIn(0.05, 1.0) ?: 1.0,
+                    stopSequences = stopSeqs,
+                    reasoningEffort = effort,
+                    budgetLimitAction = limitAction,
+                    maxToolRounds = assistant.maxToolRounds.takeIf { it > 0 }?.coerceIn(1, 20) ?: 8,
+                    builtInToolsEnabled = assistant.isBuiltInToolsEnabled,
                     worldBookIds = assistant.worldBookIds.orEmpty(),
                     mcpServerIds = assistant.mcpServerIds.orEmpty(),
                     customHeaders = assistant.customHeaders.orEmpty(),
@@ -738,6 +790,17 @@ class AppRepository(
 
     private fun refreshRequestLogs() {
         _requestLogs.value = load(WraiveDatabase.KIND_REQUEST_LOG, RequestLog::class.java)
+            .map { log ->
+                @Suppress("USELESS_ELVIS")
+                val status = (log.status as RequestStatus?) ?: RequestStatus.FAILED
+                @Suppress("USELESS_ELVIS")
+                val usage = (log.usage as moye.wear.wraive.model.TokenUsage?) ?: moye.wear.wraive.model.TokenUsage()
+                log.copy(
+                    status = status,
+                    usage = usage,
+                    responsePreview = log.responsePreview.orEmpty()
+                )
+            }
     }
 
     private fun refreshCloudBackupConfig() {

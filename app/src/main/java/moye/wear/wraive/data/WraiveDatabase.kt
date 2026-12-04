@@ -11,6 +11,11 @@ class WraiveDatabase(context: Context) : SQLiteOpenHelper(
     null,
     DATABASE_VERSION
 ) {
+    override fun onConfigure(db: SQLiteDatabase) {
+        super.onConfigure(db)
+        db.enableWriteAheadLogging()
+    }
+
     override fun onCreate(db: SQLiteDatabase) {
         db.execSQL(
             """
@@ -85,6 +90,47 @@ class WraiveDatabase(context: Context) : SQLiteOpenHelper(
                     }
                 }
             }
+        }
+    }
+
+    fun inTransaction(block: () -> Unit) {
+        val db = writableDatabase
+        db.beginTransaction()
+        try {
+            block()
+            db.setTransactionSuccessful()
+        } finally {
+            db.endTransaction()
+        }
+    }
+
+    fun count(kind: String): Int = readableDatabase.compileStatement(
+        "SELECT COUNT(*) FROM entities WHERE kind = ?"
+    ).use { statement ->
+        statement.bindString(1, kind)
+        statement.simpleQueryForLong().toInt()
+    }
+
+    fun getById(kind: String, id: String): String? = readableDatabase.query(
+        "entities",
+        arrayOf("CASE WHEN length(payload) <= $INLINE_PAYLOAD_LIMIT THEN payload END"),
+        "kind = ? AND id = ?",
+        arrayOf(kind, id),
+        null,
+        null,
+        null
+    ).use { cursor ->
+        if (!cursor.moveToFirst()) return null
+        if (cursor.isNull(0)) {
+            readableDatabase.compileStatement(
+                "SELECT payload FROM entities WHERE kind = ? AND id = ?"
+            ).use { statement ->
+                statement.bindString(1, kind)
+                statement.bindString(2, id)
+                statement.simpleQueryForString()
+            }
+        } else {
+            cursor.getString(0)
         }
     }
 

@@ -12,6 +12,7 @@ import moye.wear.wraive.model.AttachmentKind
 import moye.wear.wraive.model.MessageRole
 import moye.wear.wraive.model.ModelConfig
 import moye.wear.wraive.model.ProviderConfig
+import moye.wear.wraive.model.ReasoningEffort
 import moye.wear.wraive.model.StreamEvent
 import moye.wear.wraive.model.TokenUsage
 import moye.wear.wraive.model.ToolCall
@@ -25,36 +26,51 @@ class GoogleClient(
     private val httpClient: OkHttpClient,
     private val gson: Gson
 ) : ProviderClient {
-    override fun stream(request: CompletionRequest): Flow<StreamEvent> = flow {
-        val payload = JsonObject().apply {
-            if (request.systemPrompt.isNotBlank()) {
-                add("systemInstruction", JsonObject().apply {
-                    add("parts", JsonArray().apply {
-                        add(JsonObject().apply { addProperty("text", request.systemPrompt) })
-                    })
+    internal fun requestPayload(request: CompletionRequest): JsonObject = JsonObject().apply {
+        if (request.systemPrompt.isNotBlank()) {
+            add("systemInstruction", JsonObject().apply {
+                add("parts", JsonArray().apply {
+                    add(JsonObject().apply { addProperty("text", request.systemPrompt) })
                 })
-            }
-            add("contents", contents(request))
-            add("generationConfig", JsonObject().apply {
-                addProperty("temperature", request.assistant.temperature)
-                addProperty("topP", request.assistant.topP)
-                request.assistant.maxOutputTokens?.let { addProperty("maxOutputTokens", it) }
-                if (request.assistant.reasoningEnabled) {
-                    add("thinkingConfig", JsonObject().apply {
-                        addProperty("includeThoughts", true)
-                        request.assistant.reasoningBudget?.let { addProperty("thinkingBudget", it) }
-                    })
-                }
             })
-            if (request.toolDefinitions.isNotEmpty()) {
-                add("tools", JsonArray().apply {
-                    add(JsonObject().apply {
-                        add("functionDeclarations", googleTools(request.toolDefinitions))
-                    })
+        }
+        add("contents", contents(request))
+        add("generationConfig", JsonObject().apply {
+            addProperty("temperature", request.assistant.temperature)
+            addProperty("topP", request.assistant.topP)
+            request.assistant.maxOutputTokens?.let { addProperty("maxOutputTokens", it) }
+            request.assistant.frequencyPenalty?.let { addProperty("frequencyPenalty", it) }
+            request.assistant.presencePenalty?.let { addProperty("presencePenalty", it) }
+            if (request.assistant.stopSequences.isNotEmpty()) {
+                add("stopSequences", JsonArray().apply {
+                    request.assistant.stopSequences.forEach(::add)
                 })
             }
-            merge(request.provider.customBody + request.assistant.customBody, gson)
+            if (request.assistant.reasoningEnabled) {
+                add("thinkingConfig", JsonObject().apply {
+                    addProperty("includeThoughts", true)
+                    val budget = request.assistant.reasoningBudget ?: when (request.assistant.reasoningEffort) {
+                        ReasoningEffort.LOW -> 1_024
+                        ReasoningEffort.MEDIUM -> 4_096
+                        ReasoningEffort.HIGH -> 10_240
+                        ReasoningEffort.AUTO -> null
+                    }
+                    budget?.let { addProperty("thinkingBudget", it) }
+                })
+            }
+        })
+        if (request.toolDefinitions.isNotEmpty()) {
+            add("tools", JsonArray().apply {
+                add(JsonObject().apply {
+                    add("functionDeclarations", googleTools(request.toolDefinitions))
+                })
+            })
         }
+        merge(request.provider.customBody + request.assistant.customBody, gson)
+    }
+
+    override fun stream(request: CompletionRequest): Flow<StreamEvent> = flow {
+        val payload = requestPayload(request)
         val url = "${request.provider.baseUrl.trimEnd('/')}/models/" +
             "${request.model.id.substringAfter("models/")}:streamGenerateContent"
         val httpRequest = requestBuilder(

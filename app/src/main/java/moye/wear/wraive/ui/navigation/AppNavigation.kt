@@ -19,8 +19,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.core.content.FileProvider
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.wear.compose.navigation.SwipeDismissableNavHost
 import androidx.wear.compose.navigation.composable
 import androidx.wear.compose.navigation.rememberSwipeDismissableNavController
@@ -28,19 +28,18 @@ import kotlinx.coroutines.launch
 import moye.wear.wraive.AppGraph
 import moye.wear.wraive.audio.SpeechController
 import moye.wear.wraive.compat.DeviceCompatibility
-import moye.wear.wraive.model.ChatMessage
-import moye.wear.wraive.model.AttachmentKind
 import moye.wear.wraive.model.AssistantProfile
+import moye.wear.wraive.model.AttachmentKind
+import moye.wear.wraive.model.ChatMessage
 import moye.wear.wraive.model.Conversation
 import moye.wear.wraive.model.MessageRole
 import moye.wear.wraive.model.MessageStatus
 import moye.wear.wraive.model.ProviderConfig
-import moye.wear.wraive.ui.components.WearListScreen
 import moye.wear.wraive.ui.components.LocalWearBackAction
+import moye.wear.wraive.ui.components.WearListScreen
 import moye.wear.wraive.ui.components.WearSelectionDialog
-import moye.wear.wraive.ui.screens.AppearanceScreen
 import moye.wear.wraive.ui.screens.AboutScreen
-import moye.wear.wraive.ui.screens.SettingsSection
+import moye.wear.wraive.ui.screens.AppearanceScreen
 import moye.wear.wraive.ui.screens.AssistantsScreen
 import moye.wear.wraive.ui.screens.BackupScreen
 import moye.wear.wraive.ui.screens.ChatScreen
@@ -51,18 +50,19 @@ import moye.wear.wraive.ui.screens.GlobalSearchScreen
 import moye.wear.wraive.ui.screens.MainMenuScreen
 import moye.wear.wraive.ui.screens.McpServersScreen
 import moye.wear.wraive.ui.screens.MemoriesScreen
-import moye.wear.wraive.ui.screens.NetworkProxyScreen
 import moye.wear.wraive.ui.screens.MessageActionsScreen
-import moye.wear.wraive.ui.screens.ProvidersScreen
-import moye.wear.wraive.ui.screens.ProviderDetailsScreen
+import moye.wear.wraive.ui.screens.NetworkProxyScreen
 import moye.wear.wraive.ui.screens.PromptTransformsScreen
+import moye.wear.wraive.ui.screens.ProviderDetailsScreen
+import moye.wear.wraive.ui.screens.ProvidersScreen
 import moye.wear.wraive.ui.screens.QuickPhrasesScreen
+import moye.wear.wraive.ui.screens.RequestLogsScreen
 import moye.wear.wraive.ui.screens.SearchProvidersScreen
 import moye.wear.wraive.ui.screens.SettingsScreen
-import moye.wear.wraive.ui.screens.RequestLogsScreen
-import moye.wear.wraive.ui.screens.UsageStatsScreen
+import moye.wear.wraive.ui.screens.SettingsSection
 import moye.wear.wraive.ui.screens.TranscriptionSettingsScreen
 import moye.wear.wraive.ui.screens.TranslationScreen
+import moye.wear.wraive.ui.screens.UsageStatsScreen
 import moye.wear.wraive.ui.screens.VoiceSettingsScreen
 import moye.wear.wraive.ui.screens.WorldBookScreen
 import java.io.File
@@ -80,23 +80,13 @@ fun AppNavigation(graph: AppGraph) {
     }
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
+
+    // Keep only globally-needed setup flows at root; route-specific flows are collected inside their routes
+    // to prevent cross-screen recompositions when unrelated state (e.g. requestLogs) changes.
     val providers by graph.repository.providers.collectAsStateWithLifecycle()
     val models by graph.repository.models.collectAsStateWithLifecycle()
     val assistants by graph.repository.assistants.collectAsStateWithLifecycle()
-    val conversations by graph.repository.conversations.collectAsStateWithLifecycle()
-    val memories by graph.repository.memories.collectAsStateWithLifecycle()
-    val worldBooks by graph.repository.worldBookEntries.collectAsStateWithLifecycle()
-    val quickPhrases by graph.repository.quickPhrases.collectAsStateWithLifecycle()
-    val searchProviders by graph.repository.searchProviders.collectAsStateWithLifecycle()
-    val mcpServers by graph.repository.mcpServers.collectAsStateWithLifecycle()
-    val promptTransforms by graph.repository.promptTransforms.collectAsStateWithLifecycle()
-    val speechConfig by graph.repository.speechConfig.collectAsStateWithLifecycle()
-    val requestLogs by graph.repository.requestLogs.collectAsStateWithLifecycle()
-    val cloudBackup by graph.repository.cloudBackupConfig.collectAsStateWithLifecycle()
-    val networkProxy by graph.repository.networkProxyConfig.collectAsStateWithLifecycle()
-    val transcriptionConfig by graph.repository.transcriptionConfig.collectAsStateWithLifecycle()
-    val preferences by graph.preferences.preferences.collectAsStateWithLifecycle()
-    val generating by graph.chatEngine.generatingConversationIds.collectAsStateWithLifecycle()
+
     val temporaryConversations = remember { mutableStateMapOf<String, Conversation>() }
     var selectedMessage by remember { mutableStateOf<ChatMessage?>(null) }
     var autoOpenAssistantSetup by remember { mutableStateOf(false) }
@@ -104,19 +94,28 @@ fun AppNavigation(graph: AppGraph) {
     val speech = remember { SpeechController(context, graph.httpClient, graph.gson) }
     DisposableEffect(Unit) { onDispose { speech.close() } }
 
-    val readyProviderIds = providers
-        .filter { it.enabled && it.baseUrl.isNotBlank() }
-        .mapTo(mutableSetOf(), ProviderConfig::id)
-    val readyModels = models.filter { it.enabled && it.providerId in readyProviderIds }
-    val readyAssistants = assistants.filter { assistant ->
-        assistant.model?.let { selected ->
-            readyModels.any { it.providerId == selected.providerId && it.id == selected.modelId }
-        } == true
+    val readyProviderIds = remember(providers) {
+        providers
+            .filter { it.enabled && it.baseUrl.isNotBlank() }
+            .mapTo(mutableSetOf(), ProviderConfig::id)
     }
-    val newConversationHint = when {
-        readyModels.isEmpty() -> "先连接模型服务"
-        readyAssistants.isEmpty() -> "先为助手选择模型"
-        else -> null
+    val readyModels = remember(models, readyProviderIds) {
+        models.filter { it.enabled && it.providerId in readyProviderIds }
+    }
+    val readyModelKeys = remember(readyModels) {
+        readyModels.mapTo(mutableSetOf()) { it.providerId to it.id }
+    }
+    val readyAssistants = remember(assistants, readyModelKeys) {
+        assistants.filter { assistant ->
+            assistant.model?.let { (it.providerId to it.modelId) in readyModelKeys } == true
+        }
+    }
+    val newConversationHint = remember(readyModels.size, readyAssistants.size) {
+        when {
+            readyModels.isEmpty() -> "先连接模型服务"
+            readyAssistants.isEmpty() -> "先为助手选择模型"
+            else -> null
+        }
     }
     var choosingAssistant by remember { mutableStateOf(false) }
     var newConversationTemporary by remember { mutableStateOf(false) }
@@ -165,14 +164,21 @@ fun AppNavigation(graph: AppGraph) {
             userSwipeEnabled = DeviceCompatibility.supportsSwipeToDismiss
         ) {
             composable(Routes.HOME) {
+                val conversations by graph.repository.conversations.collectAsStateWithLifecycle()
+                val generating by graph.chatEngine.generatingConversationIds.collectAsStateWithLifecycle()
+                val activeConversations = remember(conversations) {
+                    conversations.filterNot(Conversation::archived)
+                }
                 ConversationsScreen(
-                    conversations = conversations.filterNot(Conversation::archived),
+                    conversations = activeConversations,
                     generating = generating,
                     onOpen = { navController.navigate("${Routes.CHAT}/${it.id}") },
                     onActions = { navController.navigate("${Routes.CONVERSATION_ACTIONS}/${it.id}") },
                     onDelete = ::deleteConversation,
                     onMenu = { navController.navigate(Routes.MENU) },
                     onNewConversation = { startConversation(false) },
+                    onNewTemporaryConversation = { startConversation(true) },
+                    onSearch = { navController.navigate(Routes.GLOBAL_SEARCH) },
                     newConversationHint = newConversationHint
                 )
             }
@@ -182,12 +188,19 @@ fun AppNavigation(graph: AppGraph) {
                     newConversationHint = newConversationHint,
                     onOpenArchive = { navController.navigate(Routes.ARCHIVE) },
                     onOpenAssistants = { navController.navigate(Routes.ASSISTANTS) },
-                    onOpenSettings = { navController.navigate(Routes.SETTINGS) }
+                    onOpenSettings = { navController.navigate(Routes.SETTINGS) },
+                    onOpenSearch = { navController.navigate(Routes.GLOBAL_SEARCH) },
+                    onOpenTranslate = { navController.navigate(Routes.TRANSLATE) }
                 )
             }
             composable(Routes.ARCHIVE) {
+                val conversations by graph.repository.conversations.collectAsStateWithLifecycle()
+                val generating by graph.chatEngine.generatingConversationIds.collectAsStateWithLifecycle()
+                val archivedConversations = remember(conversations) {
+                    conversations.filter(Conversation::archived)
+                }
                 ConversationsScreen(
-                    conversations = conversations.filter(Conversation::archived),
+                    conversations = archivedConversations,
                     archived = true,
                     generating = generating,
                     onOpen = { navController.navigate("${Routes.CHAT}/${it.id}") },
@@ -198,8 +211,11 @@ fun AppNavigation(graph: AppGraph) {
                 )
             }
             composable("${Routes.CONVERSATION_ACTIONS}/{conversationId}") { entry ->
+                val conversations by graph.repository.conversations.collectAsStateWithLifecycle()
                 val id = entry.arguments?.getString("conversationId")
-                val conversation = conversations.firstOrNull { it.id == id }
+                val conversation = remember(conversations, id) {
+                    conversations.firstOrNull { it.id == id }
+                }
                 if (conversation == null) {
                     WearListScreen("会话不存在") {}
                 } else {
@@ -239,9 +255,19 @@ fun AppNavigation(graph: AppGraph) {
                 }
             }
             composable("${Routes.CHAT}/{conversationId}") { entry ->
+                val conversations by graph.repository.conversations.collectAsStateWithLifecycle()
+                val generating by graph.chatEngine.generatingConversationIds.collectAsStateWithLifecycle()
+                val preferences by graph.preferences.preferences.collectAsStateWithLifecycle()
+                val quickPhrases by graph.repository.quickPhrases.collectAsStateWithLifecycle()
+                val speechConfig by graph.repository.speechConfig.collectAsStateWithLifecycle()
+                val transcriptionConfig by graph.repository.transcriptionConfig.collectAsStateWithLifecycle()
+                val requestLogs by graph.repository.requestLogs.collectAsStateWithLifecycle()
+
                 val id = entry.arguments?.getString("conversationId")
-                val conversation = conversations.firstOrNull { it.id == id }
-                    ?: id?.let(temporaryConversations::get)
+                val conversation = remember(conversations, id, temporaryConversations.size) {
+                    conversations.firstOrNull { it.id == id }
+                        ?: id?.let(temporaryConversations::get)
+                }
                 if (conversation == null) {
                     WearListScreen("会话不存在") {}
                 } else {
@@ -253,14 +279,19 @@ fun AppNavigation(graph: AppGraph) {
                             }
                         }
                     }
+                    val assistant = remember(assistants, conversation.assistantId) {
+                        assistants.firstOrNull { it.id == conversation.assistantId }
+                    }
+                    val dailyBudgetUsed = remember(requestLogs, assistant?.id) {
+                        assistant?.let { graph.repository.dailyAssistantTokens(it.id) } ?: 0L
+                    }
                     val messageFlow = remember(graph.chatEngine, conversation.id) {
                         graph.chatEngine.observeMessages(conversation.id)
                     }
-                    val messages by messageFlow
-                        .collectAsState(initial = emptyList())
+                    val messages by messageFlow.collectAsState(initial = emptyList())
                     val openedAt = remember(conversation.id) { System.currentTimeMillis() }
                     var autoSpokenId by remember(conversation.id) { mutableStateOf<String?>(null) }
-                    LaunchedEffect(messages.lastOrNull()?.id, preferences.autoSpeakReplies) {
+                    LaunchedEffect(messages.lastOrNull()?.id, messages.lastOrNull()?.status, preferences.autoSpeakReplies) {
                         val latest = messages.lastOrNull()
                         if (
                             preferences.autoSpeakReplies &&
@@ -276,8 +307,7 @@ fun AppNavigation(graph: AppGraph) {
                     }
                     ChatScreen(
                         conversation = conversation,
-                        assistantName = assistants.firstOrNull { it.id == conversation.assistantId }
-                            ?.name.orEmpty(),
+                        assistantName = assistant?.name.orEmpty(),
                         messages = messages,
                         quickPhrases = quickPhrases,
                         generating = conversation.id in generating,
@@ -292,6 +322,15 @@ fun AppNavigation(graph: AppGraph) {
                             graph.chatEngine.send(conversation, text, attachments)
                         },
                         onStop = { graph.chatEngine.cancel(conversation.id) },
+                        onRetry = { failedMessage ->
+                            graph.chatEngine.regenerate(conversation, failedMessage)
+                        },
+                        onConversationActions = {
+                            navController.navigate("${Routes.CONVERSATION_ACTIONS}/${conversation.id}")
+                        },
+                        dailyBudgetUsed = dailyBudgetUsed,
+                        dailyBudgetLimit = assistant?.dailyTokenBudget,
+                        sessionBudgetLimit = assistant?.sessionTokenBudget,
                         onMessageActions = { message ->
                             selectedMessage = message
                             navController.navigate("${Routes.MESSAGE_ACTIONS}/${conversation.id}")
@@ -300,6 +339,9 @@ fun AppNavigation(graph: AppGraph) {
                 }
             }
             composable("${Routes.MESSAGE_ACTIONS}/{conversationId}") { entry ->
+                val conversations by graph.repository.conversations.collectAsStateWithLifecycle()
+                val preferences by graph.preferences.preferences.collectAsStateWithLifecycle()
+                val speechConfig by graph.repository.speechConfig.collectAsStateWithLifecycle()
                 val id = entry.arguments?.getString("conversationId")
                 val conversation = conversations.firstOrNull { it.id == id }
                     ?: id?.let(temporaryConversations::get)
@@ -307,9 +349,13 @@ fun AppNavigation(graph: AppGraph) {
                 if (conversation == null || message == null) {
                     WearListScreen("消息不存在") {}
                 } else {
+                    val providerName = remember(providers, message.providerId) {
+                        providers.firstOrNull { it.id == message.providerId }?.name
+                    }
                     MessageActionsScreen(
                         message = message,
                         showProvider = preferences.showProvider,
+                        providerName = providerName,
                         onCopy = {
                             val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE)
                                 as ClipboardManager
@@ -319,9 +365,14 @@ fun AppNavigation(graph: AppGraph) {
                         onSpeak = {
                             speech.speak(message.content, speechConfig) { context.showError(it) }
                         },
-                        onEdit = { content ->
+                        onEdit = { content, regenerate ->
                             scope.launch {
-                                graph.chatEngine.editUserMessage(conversation, message, content)
+                                graph.chatEngine.editUserMessage(
+                                    conversation = conversation,
+                                    message = message,
+                                    content = content,
+                                    regenerateAfterEdit = regenerate
+                                )
                                 navController.popBackStack()
                             }
                         },
@@ -393,18 +444,24 @@ fun AppNavigation(graph: AppGraph) {
                 )
             }
             composable("${Routes.PROVIDER_DETAILS}/{providerId}") { entry ->
-                val provider = providers.firstOrNull { it.id == entry.arguments?.getString("providerId") }
+                val providerId = entry.arguments?.getString("providerId")
+                val provider = remember(providers, providerId) {
+                    providers.firstOrNull { it.id == providerId }
+                }
                 if (provider == null) {
                     WearListScreen("供应商不存在") {}
                 } else {
+                    val providerModels = remember(models, provider.id) {
+                        models.filter { it.providerId == provider.id }
+                    }
                     ProviderDetailsScreen(
                         provider = provider,
-                        models = models.filter { it.providerId == provider.id },
+                        models = providerModels,
                         fetchingModels = fetchingModelsFor == provider.id,
                         gson = graph.gson,
                         qrCodec = graph.providerQrCodec,
-                        onSave = { provider ->
-                            scope.launch { graph.repository.upsertProvider(provider) }
+                        onSave = { updated ->
+                            scope.launch { graph.repository.upsertProvider(updated) }
                         },
                         onDelete = {
                             scope.launch {
@@ -448,6 +505,10 @@ fun AppNavigation(graph: AppGraph) {
                 }
             }
             composable(Routes.ASSISTANTS) {
+                val searchProviders by graph.repository.searchProviders.collectAsStateWithLifecycle()
+                val mcpServers by graph.repository.mcpServers.collectAsStateWithLifecycle()
+                val worldBooks by graph.repository.worldBookEntries.collectAsStateWithLifecycle()
+                val requestLogs by graph.repository.requestLogs.collectAsStateWithLifecycle()
                 AssistantsScreen(
                     assistants = assistants,
                     providers = providers,
@@ -456,6 +517,10 @@ fun AppNavigation(graph: AppGraph) {
                     mcpServers = mcpServers,
                     worldBookEntries = worldBooks,
                     gson = graph.gson,
+                    dailyTokensForAssistant = { assistantId ->
+                        // Depend on requestLogs snapshot size/updates cleanly
+                        requestLogs.let { graph.repository.dailyAssistantTokens(assistantId) }
+                    },
                     onSave = { assistant ->
                         val completesSetup = assistants.none { it.model != null }
                         scope.launch {
@@ -500,6 +565,7 @@ fun AppNavigation(graph: AppGraph) {
             }
             composable(Routes.ABOUT) { AboutScreen() }
             composable(Routes.SEARCH) {
+                val searchProviders by graph.repository.searchProviders.collectAsStateWithLifecycle()
                 SearchProvidersScreen(
                     providers = searchProviders,
                     gson = graph.gson,
@@ -508,6 +574,7 @@ fun AppNavigation(graph: AppGraph) {
                 )
             }
             composable(Routes.MCP) {
+                val mcpServers by graph.repository.mcpServers.collectAsStateWithLifecycle()
                 McpServersScreen(
                     servers = mcpServers,
                     gson = graph.gson,
@@ -516,6 +583,7 @@ fun AppNavigation(graph: AppGraph) {
                 )
             }
             composable(Routes.MEMORY) {
+                val memories by graph.repository.memories.collectAsStateWithLifecycle()
                 MemoriesScreen(
                     entries = memories,
                     assistants = assistants,
@@ -524,6 +592,7 @@ fun AppNavigation(graph: AppGraph) {
                 )
             }
             composable(Routes.WORLD_BOOK) {
+                val worldBooks by graph.repository.worldBookEntries.collectAsStateWithLifecycle()
                 WorldBookScreen(
                     entries = worldBooks,
                     onSave = { scope.launch { graph.repository.upsertWorldBookEntry(it) } },
@@ -531,6 +600,7 @@ fun AppNavigation(graph: AppGraph) {
                 )
             }
             composable(Routes.QUICK_PHRASES) {
+                val quickPhrases by graph.repository.quickPhrases.collectAsStateWithLifecycle()
                 QuickPhrasesScreen(
                     phrases = quickPhrases,
                     assistants = assistants,
@@ -539,6 +609,7 @@ fun AppNavigation(graph: AppGraph) {
                 )
             }
             composable(Routes.PROMPT_TRANSFORMS) {
+                val promptTransforms by graph.repository.promptTransforms.collectAsStateWithLifecycle()
                 PromptTransformsScreen(
                     transforms = promptTransforms,
                     onSave = { scope.launch { graph.repository.upsertPromptTransform(it) } },
@@ -552,6 +623,7 @@ fun AppNavigation(graph: AppGraph) {
                 )
             }
             composable(Routes.VOICE) {
+                val speechConfig by graph.repository.speechConfig.collectAsStateWithLifecycle()
                 VoiceSettingsScreen(
                     config = speechConfig,
                     onSave = { scope.launch { graph.repository.upsertSpeechConfig(it) } },
@@ -561,6 +633,7 @@ fun AppNavigation(graph: AppGraph) {
                 )
             }
             composable(Routes.TRANSCRIPTION) {
+                val transcriptionConfig by graph.repository.transcriptionConfig.collectAsStateWithLifecycle()
                 TranscriptionSettingsScreen(
                     config = transcriptionConfig,
                     onSave = { scope.launch { graph.repository.upsertTranscriptionConfig(it) } }
@@ -575,6 +648,7 @@ fun AppNavigation(graph: AppGraph) {
                 )
             }
             composable(Routes.STATS) {
+                val requestLogs by graph.repository.requestLogs.collectAsStateWithLifecycle()
                 UsageStatsScreen(
                     refreshKey = requestLogs.size,
                     loadSummary = graph.repository::usageSummary,
@@ -582,12 +656,14 @@ fun AppNavigation(graph: AppGraph) {
                 )
             }
             composable(Routes.REQUEST_LOGS) {
+                val requestLogs by graph.repository.requestLogs.collectAsStateWithLifecycle()
                 RequestLogsScreen(
                     logs = requestLogs,
                     onClear = { scope.launch { graph.repository.clearRequestLogs() } }
                 )
             }
             composable(Routes.NETWORK_PROXY) {
+                val networkProxy by graph.repository.networkProxyConfig.collectAsStateWithLifecycle()
                 NetworkProxyScreen(
                     config = networkProxy,
                     onSave = { scope.launch { graph.repository.upsertNetworkProxyConfig(it) } }
@@ -597,6 +673,7 @@ fun AppNavigation(graph: AppGraph) {
                 BackupScreen(graph.backupService, graph.foreignImportService)
             }
             composable(Routes.CLOUD_BACKUP) {
+                val cloudBackup by graph.repository.cloudBackupConfig.collectAsStateWithLifecycle()
                 CloudBackupScreen(
                     config = cloudBackup,
                     onSave = { scope.launch { graph.repository.upsertCloudBackupConfig(it) } },
@@ -605,6 +682,7 @@ fun AppNavigation(graph: AppGraph) {
                 )
             }
             composable(Routes.APPEARANCE) {
+                val preferences by graph.preferences.preferences.collectAsStateWithLifecycle()
                 AppearanceScreen(preferences, graph.preferences::update)
             }
         }

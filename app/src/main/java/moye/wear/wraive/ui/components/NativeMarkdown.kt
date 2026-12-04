@@ -1,6 +1,7 @@
 package moye.wear.wraive.ui.components
 
 import android.content.Context
+import android.util.LruCache
 import android.util.TypedValue
 import android.widget.TextView
 import androidx.compose.foundation.background
@@ -60,7 +61,7 @@ private fun NativeMarkdownText(markdown: String, color: Color) {
     val textSizePx = with(density) { textSize.toPx() }
     val textColor = color.toArgb()
     val markwon = remember(context, textSizePx, textColor) {
-        createNativeMarkwon(context, textSizePx, textColor)
+        cachedNativeMarkwon(context, textSizePx, textColor)
     }
     val normalized = remember(markdown) { normalizeLatexDelimiters(markdown.trim()) }
     AndroidView(
@@ -83,6 +84,23 @@ private fun NativeMarkdownText(markdown: String, color: Color) {
         onRelease = { AsyncDrawableScheduler.unschedule(it) },
         modifier = Modifier.fillMaxWidth()
     )
+}
+
+private val markwonCache = object : LruCache<Long, Markwon>(8) {}
+
+internal fun cachedNativeMarkwon(
+    context: Context,
+    textSizePx: Float,
+    textColor: Int
+): Markwon {
+    val appContext = context.applicationContext ?: context
+    val key = (textSizePx.toBits().toLong() shl 32) xor (textColor.toLong() and 0xFFFFFFFFL)
+    synchronized(markwonCache) {
+        markwonCache.get(key)?.let { return it }
+        return createNativeMarkwon(appContext, textSizePx, textColor).also {
+            markwonCache.put(key, it)
+        }
+    }
 }
 
 internal fun createNativeMarkwon(
@@ -172,11 +190,18 @@ private data class MarkdownSegment(
 
 private enum class MarkdownSegmentKind { MARKDOWN, CODE, MERMAID }
 
+private val FENCE_REGEX = Regex("```([^\\n`]*)\\n([\\s\\S]*?)(?:```|$)")
+private val NUMBER_REGEX = Regex("\\b(?:true|false|null|nil|None|[0-9]+(?:\\.[0-9]+)?)\\b")
+private val KEYWORD_REGEX = Regex(
+    "\\b(?:abstract|as|async|await|break|case|catch|class|const|continue|data|def|do|else|enum|extends|false|final|finally|for|fun|function|if|implements|import|in|interface|internal|is|let|new|null|object|override|package|private|protected|public|return|sealed|static|struct|super|suspend|switch|this|throw|true|try|typealias|typeof|val|var|void|when|while|with|yield)\\b"
+)
+private val LITERAL_REGEX = Regex("\"(?:\\\\.|[^\"\\\\])*\"|'(?:\\\\.|[^'\\\\])*'")
+private val COMMENT_REGEX = Regex("(?m)//.*$|/\\*[\\s\\S]*?\\*/|(?m)^\\s*#.*$")
+
 private fun splitFencedSegments(text: String): List<MarkdownSegment> {
     val result = mutableListOf<MarkdownSegment>()
-    val fence = Regex("```([^\\n`]*)\\n([\\s\\S]*?)(?:```|$)")
     var cursor = 0
-    fence.findAll(text).forEach { match ->
+    FENCE_REGEX.findAll(text).forEach { match ->
         if (match.range.first > cursor) {
             result += MarkdownSegment(text.substring(cursor, match.range.first), MarkdownSegmentKind.MARKDOWN)
         }
@@ -216,13 +241,9 @@ private fun highlightCode(
             )
         }
     }
-    add(Regex("\\b(?:true|false|null|nil|None|[0-9]+(?:\\.[0-9]+)?)\\b"), numberColor)
-    add(
-        Regex("\\b(?:abstract|as|async|await|break|case|catch|class|const|continue|data|def|do|else|enum|extends|false|final|finally|for|fun|function|if|implements|import|in|interface|internal|is|let|new|null|object|override|package|private|protected|public|return|sealed|static|struct|super|suspend|switch|this|throw|true|try|typealias|typeof|val|var|void|when|while|with|yield)\\b"),
-        keywordColor,
-        FontWeight.SemiBold
-    )
-    add(Regex("\"(?:\\\\.|[^\"\\\\])*\"|'(?:\\\\.|[^'\\\\])*'"), literalColor)
-    add(Regex("(?m)//.*$|/\\*[\\s\\S]*?\\*/|(?m)^\\s*#.*$"), commentColor)
+    add(NUMBER_REGEX, numberColor)
+    add(KEYWORD_REGEX, keywordColor, FontWeight.SemiBold)
+    add(LITERAL_REGEX, literalColor)
+    add(COMMENT_REGEX, commentColor)
     return builder.toAnnotatedString()
 }

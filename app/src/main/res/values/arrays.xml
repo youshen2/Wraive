@@ -1,13 +1,11 @@
 <resources>
     <string-array name="changelog_entries">
-        <item>增加了 DeepSeek 官方联网搜索与链接读取工具支持</item>
-        <item>修复了聊天页面表冠滚动异常的问题</item>
-        <item>修复了添加自定义搜索服务时可能崩溃的问题</item>
-        <item>修复了自动提炼记忆或读取旧记忆后对话可能会报错的问题</item>
-        <item>修复了回复生成中及生成完成后数学公式显示延迟的问题</item>
-        <item>补全了小米Watch5的表冠振动</item>
-        <item>优化了多轮工具调用流程</item>
-        <item>优化了工具调用消息的显示样式</item>
-        <item>优化了展开思考内容后的流畅度</item>
+        <item>增加了更多助手设置项与用量预算管理</item>
+        <item>增加了首页与聊天页的快捷操作入口</item>
+        <item>修复了触觉反馈与部分模型设置未生效的问题</item>
+        <item>修复了部分页面删除操作样式与确认流程不一致的问题</item>
+        <item>优化了应用整体界面风格与动效体验</item>
+        <item>优化了对话、搜索与设置的交互操作逻辑</item>
+        <item>优化了流式输出、页面切换与数据加载性能</item>
     </string-array>
 </resources>

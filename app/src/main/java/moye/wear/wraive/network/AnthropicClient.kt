@@ -13,6 +13,7 @@ import moye.wear.wraive.model.MessageRole
 import moye.wear.wraive.model.ModelConfig
 import moye.wear.wraive.model.ProviderConfig
 import moye.wear.wraive.model.ProviderProtocol
+import moye.wear.wraive.model.ReasoningEffort
 import moye.wear.wraive.model.StreamEvent
 import moye.wear.wraive.model.TokenUsage
 import moye.wear.wraive.model.ToolCall
@@ -25,29 +26,49 @@ class AnthropicClient(
     private val httpClient: OkHttpClient,
     private val gson: Gson
 ) : ProviderClient {
-    override fun stream(request: CompletionRequest): Flow<StreamEvent> = flow {
-        val payload = JsonObject().apply {
-            addProperty("model", request.model.id)
-            addProperty("stream", true)
-            addProperty(
-                "max_tokens",
-                request.assistant.maxOutputTokens ?: request.model.maxOutputTokens
-            )
+    internal fun requestPayload(request: CompletionRequest): JsonObject = JsonObject().apply {
+        addProperty("model", request.model.id)
+        addProperty("stream", true)
+        val thinkingBudget = if (request.assistant.reasoningEnabled) {
+            (request.assistant.reasoningBudget ?: when (request.assistant.reasoningEffort) {
+                ReasoningEffort.LOW -> 2_048
+                ReasoningEffort.MEDIUM -> 4_096
+                ReasoningEffort.HIGH -> 10_240
+                ReasoningEffort.AUTO -> 4_096
+            }).coerceAtLeast(1_024)
+        } else null
+        val requestedMaxTokens = request.assistant.maxOutputTokens ?: request.model.maxOutputTokens
+        val effectiveMaxTokens = if (thinkingBudget != null) {
+            maxOf(requestedMaxTokens, thinkingBudget + 1_024)
+        } else {
+            requestedMaxTokens
+        }
+        addProperty("max_tokens", effectiveMaxTokens)
+        if (!request.assistant.reasoningEnabled) {
             addProperty("temperature", request.assistant.temperature)
             addProperty("top_p", request.assistant.topP)
-            add("system", systemBlocks(request))
-            add("messages", messageBlocks(request))
-            if (request.assistant.reasoningEnabled) {
-                add("thinking", JsonObject().apply {
-                    addProperty("type", "enabled")
-                    addProperty("budget_tokens", request.assistant.reasoningBudget ?: 4_096)
-                })
-            }
-            if (request.toolDefinitions.isNotEmpty()) {
-                add("tools", anthropicTools(request.toolDefinitions))
-            }
-            merge(request.provider.customBody + request.assistant.customBody, gson)
         }
+        if (request.assistant.stopSequences.isNotEmpty()) {
+            add("stop_sequences", JsonArray().apply {
+                request.assistant.stopSequences.forEach(::add)
+            })
+        }
+        add("system", systemBlocks(request))
+        add("messages", messageBlocks(request))
+        if (thinkingBudget != null) {
+            add("thinking", JsonObject().apply {
+                addProperty("type", "enabled")
+                addProperty("budget_tokens", thinkingBudget)
+            })
+        }
+        if (request.toolDefinitions.isNotEmpty()) {
+            add("tools", anthropicTools(request.toolDefinitions))
+        }
+        merge(request.provider.customBody + request.assistant.customBody, gson)
+    }
+
+    override fun stream(request: CompletionRequest): Flow<StreamEvent> = flow {
+        val payload = requestPayload(request)
         val httpRequest = requestBuilder(
             request.provider,
             "${request.provider.baseUrl.trimEnd('/')}/messages",

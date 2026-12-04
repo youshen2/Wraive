@@ -39,30 +39,32 @@ class ToolRuntime(
     ): PreparedTools {
         val routes = mutableMapOf<String, ToolRoute>()
         val definitions = mutableListOf<JsonObject>()
-        definitions += functionDefinition(
-            name = FETCH_TOOL,
-            description = "Fetch readable text from a public URL.",
-            properties = JsonObject().apply {
-                add("url", JsonObject().apply { addProperty("type", "string") })
-            },
-            required = listOf("url")
-        )
-        routes[FETCH_TOOL] = ToolRoute.Fetch
-        definitions += functionDefinition(
-            name = TIME_TOOL,
-            description = "Get the current local date and time on the user's watch.",
-            properties = JsonObject()
-        )
-        routes[TIME_TOOL] = ToolRoute.CurrentTime
-        definitions += functionDefinition(
-            name = CALCULATOR_TOOL,
-            description = "Evaluate a mathematical expression locally and return the numeric result.",
-            properties = JsonObject().apply {
-                add("expression", JsonObject().apply { addProperty("type", "string") })
-            },
-            required = listOf("expression")
-        )
-        routes[CALCULATOR_TOOL] = ToolRoute.Calculator
+        if (assistant.isBuiltInToolsEnabled) {
+            definitions += functionDefinition(
+                name = FETCH_TOOL,
+                description = "Fetch readable text from a public URL.",
+                properties = JsonObject().apply {
+                    add("url", JsonObject().apply { addProperty("type", "string") })
+                },
+                required = listOf("url")
+            )
+            routes[FETCH_TOOL] = ToolRoute.Fetch
+            definitions += functionDefinition(
+                name = TIME_TOOL,
+                description = "Get the current local date and time on the user's watch.",
+                properties = JsonObject()
+            )
+            routes[TIME_TOOL] = ToolRoute.CurrentTime
+            definitions += functionDefinition(
+                name = CALCULATOR_TOOL,
+                description = "Evaluate a mathematical expression locally and return the numeric result.",
+                properties = JsonObject().apply {
+                    add("expression", JsonObject().apply { addProperty("type", "string") })
+                },
+                required = listOf("expression")
+            )
+            routes[CALCULATOR_TOOL] = ToolRoute.Calculator
+        }
 
         val search = repository.searchProviders.value.firstOrNull {
             it.id == assistant.searchProviderId && it.enabled
@@ -149,10 +151,10 @@ class ToolRuntime(
                 if (!it.isSuccessful) error("HTTP ${it.code}")
                 val body = it.body.string().take(64_000)
                 return if (it.header("Content-Type").orEmpty().contains("text/html")) {
-                    body.replace(Regex("<script[\\s\\S]*?</script>", RegexOption.IGNORE_CASE), " ")
-                        .replace(Regex("<style[\\s\\S]*?</style>", RegexOption.IGNORE_CASE), " ")
-                        .replace(Regex("<[^>]+>"), " ")
-                        .replace(Regex("\\s+"), " ")
+                    body.replace(SCRIPT_TAG_REGEX, " ")
+                        .replace(STYLE_TAG_REGEX, " ")
+                        .replace(HTML_TAG_REGEX, " ")
+                        .replace(WHITESPACE_REGEX, " ")
                         .trim()
                 } else {
                     body
@@ -196,8 +198,8 @@ class ToolRuntime(
     }
 
     private fun mcpName(server: McpServerConfig, tool: McpTool): String {
-        val prefix = server.name.lowercase().replace(Regex("[^a-z0-9_]"), "_").take(16)
-        val name = tool.name.replace(Regex("[^A-Za-z0-9_-]"), "_")
+        val prefix = server.name.lowercase().replace(MCP_PREFIX_REGEX, "_").take(16)
+        val name = tool.name.replace(MCP_NAME_REGEX, "_")
         return "mcp_${prefix}_$name".take(64)
     }
 
@@ -206,6 +208,12 @@ class ToolRuntime(
         const val FETCH_TOOL = "fetch_url"
         const val TIME_TOOL = "current_time"
         const val CALCULATOR_TOOL = "calculator"
+        val SCRIPT_TAG_REGEX = Regex("<script[\\s\\S]*?</script>", RegexOption.IGNORE_CASE)
+        val STYLE_TAG_REGEX = Regex("<style[\\s\\S]*?</style>", RegexOption.IGNORE_CASE)
+        val HTML_TAG_REGEX = Regex("<[^>]+>")
+        val WHITESPACE_REGEX = Regex("\\s+")
+        val MCP_PREFIX_REGEX = Regex("[^a-z0-9_]")
+        val MCP_NAME_REGEX = Regex("[^A-Za-z0-9_-]")
     }
 }
 

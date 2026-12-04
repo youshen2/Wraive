@@ -3,6 +3,8 @@ package moye.wear.wraive.ui.components
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
@@ -64,17 +66,18 @@ fun FullScreenEditor(
     onDismiss: () -> Unit,
     onSave: () -> Unit,
     saveEnabled: Boolean = true,
+    saveLabel: String = "保存",
     content: WearFisheyeScope.() -> Unit
 ) {
     Dialog(visible = visible, onDismissRequest = onDismiss) {
         WearListScreen(
             title = title,
             edgeButton = {
-                EdgeButton(onClick = onSave, enabled = saveEnabled) { Text(tr("保存")) }
+                EdgeButton(onClick = onSave, enabled = saveEnabled) { Text(tr(saveLabel)) }
             }
         ) {
             content()
-            item(key = "editor-cancel") {
+            surfaceItem(key = "editor-cancel") {
                 WearActionButton("取消", onDismiss, icon = Icons.Default.Close)
             }
         }
@@ -88,15 +91,25 @@ fun WearTextField(
     label: String,
     maxLines: Int = 3,
     password: Boolean = false,
+    keyboardOptions: KeyboardOptions = KeyboardOptions.Default,
+    keyboardActions: KeyboardActions = KeyboardActions.Default,
     modifier: Modifier = Modifier
 ) {
     OutlinedTextField(
         value = value,
         onValueChange = onValueChange,
-        label = { Text(tr(label), style = MaterialTheme.typography.bodySmall,
-            maxLines = 1, overflow = TextOverflow.Ellipsis) },
+        label = {
+            Text(
+                tr(label),
+                style = MaterialTheme.typography.bodySmall,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        },
         textStyle = MaterialTheme.typography.bodyMedium,
         maxLines = maxLines,
+        keyboardOptions = keyboardOptions,
+        keyboardActions = keyboardActions,
         visualTransformation = if (password) PasswordVisualTransformation() else VisualTransformation.None,
         shape = RoundedCornerShape(24.dp),
         colors = OutlinedTextFieldDefaults.colors(

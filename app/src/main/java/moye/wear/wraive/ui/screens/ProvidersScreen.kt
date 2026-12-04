@@ -44,6 +44,7 @@ import moye.wear.wraive.ui.components.WearCheckboxButton
 import moye.wear.wraive.ui.components.WearTextField
 import moye.wear.wraive.ui.components.WearInfoCard
 import moye.wear.wraive.ui.components.WearSectionHeader
+import moye.wear.wraive.ui.components.WearSwitchButton
 import moye.wear.wraive.ui.components.WearListScreen
 import moye.wear.wraive.ui.tr
 import moye.wear.wraive.ui.components.rememberWearFilePicker
@@ -59,20 +60,22 @@ fun ProvidersScreen(
 ) {
     var showNew by remember { mutableStateOf(false) }
     var showImport by remember { mutableStateOf(false) }
+    val modelCounts = remember(models) { models.groupingBy { it.providerId }.eachCount() }
     WearListScreen("模型供应商") {
-        item {
+        surfaceItem(key = "add-provider") {
             WearActionButton("添加供应商", { showNew = true },
                 icon = Icons.Default.Add, primary = true)
         }
-        item {
+        surfaceItem(key = "import-provider") {
             WearActionButton("导入分享配置", { showImport = true }, icon = Icons.Default.Download)
         }
         providers.forEach { provider ->
-            item(key = provider.id) {
+            surfaceItem(key = provider.id) {
+                val statusSuffix = if (provider.enabled) "" else " · 已停用"
                 WearActionButton(
                     label = provider.name,
                     secondary = "${provider.protocol.displayName()} · " +
-                        "${models.count { it.providerId == provider.id }} 个模型",
+                        "${modelCounts[provider.id] ?: 0} 个模型$statusSuffix",
                     icon = Icons.Default.Cloud,
                     onClick = { onOpen(provider) }
                 )
@@ -119,11 +122,11 @@ fun ProviderDetailsScreen(
     var addingModel by remember(provider.id) { mutableStateOf(false) }
     var editingModel by remember(provider.id) { mutableStateOf<ModelConfig?>(null) }
     WearListScreen(provider.name) {
-        item(key = "configuration") {
+        surfaceItem(key = "configuration") {
             WearActionButton("供应商配置", { editing = true }, icon = Icons.Default.Tune)
         }
-        item(key = "models-title") { WearSectionHeader("模型列表") }
-        item(key = "fetch-models") {
+        surfaceItem(key = "models-title") { WearSectionHeader("模型列表") }
+        surfaceItem(key = "fetch-models") {
             WearActionButton(
                 label = if (fetchingModels) "正在获取模型…" else "拉取模型列表",
                 onClick = onFetchModels,
@@ -131,24 +134,28 @@ fun ProviderDetailsScreen(
                 enabled = !fetchingModels
             )
         }
-        item(key = "add-model") {
+        surfaceItem(key = "add-model") {
             WearActionButton("添加模型", { addingModel = true }, icon = Icons.Default.Add)
         }
         if (models.isEmpty()) {
-            item(key = "empty-models") {
+            surfaceItem(key = "empty-models") {
                 WearInfoCard("还没有模型", "拉取模型列表或手动添加模型。")
             }
         }
         models.forEach { model ->
-            item(key = "model:${model.id}") {
-                WearActionButton(model.displayName, { editingModel = model }, secondary = model.id)
+            surfaceItem(key = "model:${model.id}") {
+                WearActionButton(
+                    model.displayName,
+                    { editingModel = model },
+                    secondary = if (model.enabled) model.id else "${model.id} · 已停用"
+                )
             }
         }
-        item(key = "management-title") { WearSectionHeader("管理") }
-        item(key = "share") {
+        surfaceItem(key = "management-title") { WearSectionHeader("管理") }
+        surfaceItem(key = "share") {
             WearActionButton("二维码分享", { sharing = true }, icon = Icons.Default.QrCode)
         }
-        item(key = "delete") {
+        surfaceItem(key = "delete") {
             WearActionButton("删除供应商", { confirmingDelete = true },
                 icon = Icons.Default.Delete, danger = true)
         }
@@ -225,6 +232,10 @@ private fun ProviderEditorDialog(
     var body by remember(original?.id, visible) {
         mutableStateOf(gson.toJson(original?.customBody ?: emptyMap<String, Any?>()))
     }
+    var enabled by remember(original?.id, visible) { mutableStateOf(original?.enabled ?: true) }
+    var promptCaching by remember(original?.id, visible) {
+        mutableStateOf(original?.usePromptCaching ?: false)
+    }
     var showAdvanced by remember(original?.id, visible) { mutableStateOf(false) }
     var error by remember(original?.id, visible) { mutableStateOf<String?>(null) }
     FullScreenEditor(
@@ -248,10 +259,10 @@ private fun ProviderEditorDialog(
                         apiKeys = parsedKeys.drop(1),
                         keyRotation = keyRotation,
                         group = group.trim(),
-                        enabled = original?.enabled ?: true,
+                        enabled = enabled,
                         customHeaders = gson.fromJson(headers, headerType),
                         customBody = gson.fromJson(body, bodyType),
-                        usePromptCaching = original?.usePromptCaching ?: false,
+                        usePromptCaching = promptCaching,
                         sortOrder = original?.sortOrder ?: 0
                     )
                 )
@@ -297,7 +308,20 @@ private fun ProviderEditorDialog(
         if (showAdvanced) {
             item { WearTextField(name, { name = it }, "名称") }
             item { WearTextField(group, { group = it }, "分组") }
-            item {
+            surfaceItem {
+                WearSwitchButton("启用供应商", enabled, { enabled = it })
+            }
+            if (protocol == ProviderProtocol.ANTHROPIC) {
+                surfaceItem {
+                    WearSwitchButton(
+                        "提示词缓存",
+                        promptCaching,
+                        { promptCaching = it },
+                        secondary = "对系统提示词启用缓存以节省 Token"
+                    )
+                }
+            }
+            surfaceItem {
                 WearSelectionField("密钥策略", keyRotation, KeyRotationStrategy.entries,
                     onSelect = { keyRotation = it }, optionLabel = {
                         if (it == KeyRotationStrategy.ROUND_ROBIN) "密钥轮询" else "随机密钥"
@@ -403,6 +427,9 @@ private fun ModelEditorDialog(
     var capabilities by remember(original?.id, provider.id) {
         mutableStateOf(original?.capabilities ?: setOf(ModelCapability.TEXT))
     }
+    var modelEnabled by remember(original?.id, provider.id) {
+        mutableStateOf(original?.enabled ?: true)
+    }
     var showAdvanced by remember(original?.id, provider.id) { mutableStateOf(false) }
     var confirmingDelete by remember(original?.id, provider.id) { mutableStateOf(false) }
     FullScreenEditor(
@@ -419,6 +446,7 @@ private fun ModelEditorDialog(
                     capabilities = capabilities + ModelCapability.TEXT,
                     maxContextTokens = contextTokens.toIntOrNull() ?: 128_000,
                     maxOutputTokens = outputTokens.toIntOrNull() ?: 8_192,
+                    enabled = modelEnabled,
                     sortOrder = original?.sortOrder ?: 0
                 )
             )
@@ -447,6 +475,9 @@ private fun ModelEditorDialog(
             )
         }
         if (showAdvanced) {
+            surfaceItem {
+                WearSwitchButton("启用模型", modelEnabled, { modelEnabled = it })
+            }
             item {
                 WearTextField(
                     contextTokens,
@@ -462,7 +493,7 @@ private fun ModelEditorDialog(
                 )
             }
             ModelCapability.entries.filterNot { it == ModelCapability.TEXT }.forEach { capability ->
-                item(key = capability.name) {
+                surfaceItem(key = capability.name) {
                     WearCheckboxButton(
                         label = capability.name.lowercase().replace('_', ' '),
                         checked = capability in capabilities,
@@ -478,7 +509,7 @@ private fun ModelEditorDialog(
             }
         }
         onDelete?.let {
-            item {
+            surfaceItem {
                 WearActionButton(
                     "删除模型",
                     { confirmingDelete = true },

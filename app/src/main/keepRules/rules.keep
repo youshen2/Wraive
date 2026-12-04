@@ -22,6 +22,11 @@
 # Search configurations use Gson reflection to persist every selectable provider.
 -keep enum moye.wear.wraive.model.SearchProviderType { *; }
 
+# Keep persisted assistant and request enums stable under R8 for Gson serialization.
+-keep enum moye.wear.wraive.model.ReasoningEffort { *; }
+-keep enum moye.wear.wraive.model.BudgetLimitAction { *; }
+-keep enum moye.wear.wraive.model.RequestStatus { *; }
+
 # Preserve SDK calls so the device's Wear implementation wins class loading.
 -keep class com.google.wear.input.WearHapticFeedbackConstants {
     public static int getScrollItemFocus();

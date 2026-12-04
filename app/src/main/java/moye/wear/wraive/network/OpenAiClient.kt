@@ -14,6 +14,7 @@ import moye.wear.wraive.model.MessageRole
 import moye.wear.wraive.model.ModelConfig
 import moye.wear.wraive.model.ProviderConfig
 import moye.wear.wraive.model.ProviderProtocol
+import moye.wear.wraive.model.ReasoningEffort
 import moye.wear.wraive.model.StreamEvent
 import moye.wear.wraive.model.TokenUsage
 import moye.wear.wraive.model.ToolCall
@@ -52,20 +53,30 @@ class OpenAiClient(
             }
         }
 
-    private fun streamChatCompletions(request: CompletionRequest): Flow<StreamEvent> = flow {
-        val payload = JsonObject().apply {
-            addProperty("model", request.model.id)
-            addProperty("stream", true)
-            addProperty("temperature", request.assistant.temperature)
-            addProperty("top_p", request.assistant.topP)
-            request.assistant.maxOutputTokens?.let { addProperty("max_tokens", it) }
-            add("messages", chatMessages(request))
-            if (request.toolDefinitions.isNotEmpty()) add("tools", JsonArray().apply {
-                request.toolDefinitions.forEach(::add)
-            })
-            add("stream_options", JsonObject().apply { addProperty("include_usage", true) })
-            merge(request.provider.customBody + request.assistant.customBody, gson)
+    internal fun chatPayload(request: CompletionRequest): JsonObject = JsonObject().apply {
+        addProperty("model", request.model.id)
+        addProperty("stream", true)
+        addProperty("temperature", request.assistant.temperature)
+        addProperty("top_p", request.assistant.topP)
+        request.assistant.maxOutputTokens?.let { addProperty("max_tokens", it) }
+        request.assistant.frequencyPenalty?.let { addProperty("frequency_penalty", it) }
+        request.assistant.presencePenalty?.let { addProperty("presence_penalty", it) }
+        if (request.assistant.stopSequences.isNotEmpty()) {
+            add("stop", JsonArray().apply { request.assistant.stopSequences.forEach(::add) })
         }
+        if (request.assistant.reasoningEnabled && request.assistant.reasoningEffort != ReasoningEffort.AUTO) {
+            addProperty("reasoning_effort", request.assistant.reasoningEffort.name.lowercase())
+        }
+        add("messages", chatMessages(request))
+        if (request.toolDefinitions.isNotEmpty()) add("tools", JsonArray().apply {
+            request.toolDefinitions.forEach(::add)
+        })
+        add("stream_options", JsonObject().apply { addProperty("include_usage", true) })
+        merge(request.provider.customBody + request.assistant.customBody, gson)
+    }
+
+    private fun streamChatCompletions(request: CompletionRequest): Flow<StreamEvent> = flow {
+        val payload = chatPayload(request)
         val httpRequest = requestBuilder(
             request.provider,
             "${request.provider.baseUrl.trimEnd('/')}/chat/completions",
@@ -94,26 +105,33 @@ class OpenAiClient(
         }
     }.flowOn(Dispatchers.IO)
 
-    private fun streamResponses(request: CompletionRequest): Flow<StreamEvent> = flow {
-        val payload = JsonObject().apply {
-            addProperty("model", request.model.id)
-            addProperty("stream", true)
-            addProperty("temperature", request.assistant.temperature)
-            addProperty("top_p", request.assistant.topP)
-            request.assistant.maxOutputTokens?.let { addProperty("max_output_tokens", it) }
-            if (request.systemPrompt.isNotBlank()) addProperty("instructions", request.systemPrompt)
-            add("input", responsesInput(request))
-            if (request.toolDefinitions.isNotEmpty()) add("tools", JsonArray().apply {
-                request.toolDefinitions.forEach { definition ->
-                    add(if (definition.string("type") == "function") {
-                        (definition.objectOrNull("function") ?: definition).deepCopy().apply {
-                            addProperty("type", "function")
-                        }
-                    } else definition)
-                }
+    internal fun responsesPayload(request: CompletionRequest): JsonObject = JsonObject().apply {
+        addProperty("model", request.model.id)
+        addProperty("stream", true)
+        addProperty("temperature", request.assistant.temperature)
+        addProperty("top_p", request.assistant.topP)
+        request.assistant.maxOutputTokens?.let { addProperty("max_output_tokens", it) }
+        if (request.assistant.reasoningEnabled && request.assistant.reasoningEffort != ReasoningEffort.AUTO) {
+            add("reasoning", JsonObject().apply {
+                addProperty("effort", request.assistant.reasoningEffort.name.lowercase())
             })
-            merge(request.provider.customBody + request.assistant.customBody, gson)
         }
+        if (request.systemPrompt.isNotBlank()) addProperty("instructions", request.systemPrompt)
+        add("input", responsesInput(request))
+        if (request.toolDefinitions.isNotEmpty()) add("tools", JsonArray().apply {
+            request.toolDefinitions.forEach { definition ->
+                add(if (definition.string("type") == "function") {
+                    (definition.objectOrNull("function") ?: definition).deepCopy().apply {
+                        addProperty("type", "function")
+                    }
+                } else definition)
+            }
+        })
+        merge(request.provider.customBody + request.assistant.customBody, gson)
+    }
+
+    private fun streamResponses(request: CompletionRequest): Flow<StreamEvent> = flow {
+        val payload = responsesPayload(request)
         val httpRequest = requestBuilder(
             request.provider,
             "${request.provider.baseUrl.trimEnd('/')}/responses",

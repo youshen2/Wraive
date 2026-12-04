@@ -9,11 +9,11 @@ import androidx.compose.material.icons.filled.ColorLens
 import androidx.compose.material.icons.filled.Construction
 import androidx.compose.material.icons.filled.FormatQuote
 import androidx.compose.material.icons.filled.GraphicEq
+import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Memory
 import androidx.compose.material.icons.filled.Search
-import androidx.compose.material.icons.filled.Translate
 import androidx.compose.material.icons.filled.SettingsEthernet
-import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.Translate
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.runtime.Composable
 import moye.wear.wraive.ui.components.WearActionButton
@@ -52,81 +52,84 @@ fun SettingsScreen(
 ) {
     WearListScreen(section?.title ?: "设置") {
         if (section == null) {
-            item(key = "appearance") {
+            surfaceItem(key = "appearance") {
                 WearActionButton("外观与行为", onAppearance, icon = Icons.Default.ColorLens)
             }
             SettingsSection.entries.forEach { group ->
-                item(key = group.name) {
-                    WearActionButton(group.title, { onSection(group) },
+                surfaceItem(key = group.name) {
+                    WearActionButton(
+                        group.title,
+                        { onSection(group) },
                         icon = when (group) {
                             SettingsSection.MODELS -> Icons.Default.AutoAwesome
                             SettingsSection.TOOLS -> Icons.Default.Tune
                             SettingsSection.VOICE -> Icons.Default.GraphicEq
                             SettingsSection.DATA -> Icons.Default.Backup
-                        })
+                        }
+                    )
                 }
             }
-            item(key = "about") {
+            surfaceItem(key = "about") {
                 WearActionButton("关于 Wraive", onAbout, icon = Icons.Default.Info)
             }
         }
         if (section == SettingsSection.MODELS) {
-            item {
+            surfaceItem(key = "providers") {
                 WearActionButton("模型供应商", onProviders, icon = Icons.Default.Cloud)
             }
-            item {
+            surfaceItem(key = "assistants") {
                 WearActionButton("助手", onAssistants, icon = Icons.Default.AutoAwesome)
             }
         }
         if (section == SettingsSection.TOOLS) {
-            item { WearSectionHeader("检索与工具") }
-            item {
+            surfaceItem(key = "search-tools-header") { WearSectionHeader("检索与工具") }
+            surfaceItem(key = "web-search") {
                 WearActionButton("联网搜索", onSearch, icon = Icons.Default.Search)
             }
-            item {
+            surfaceItem(key = "mcp") {
                 WearActionButton("MCP 工具", onMcp, icon = Icons.Default.Construction)
             }
-            item { WearSectionHeader("记忆与提示词") }
-            item {
+            surfaceItem(key = "memory-prompts-header") { WearSectionHeader("记忆与提示词") }
+            surfaceItem(key = "memory") {
                 WearActionButton("记忆", onMemory, icon = Icons.Default.Memory)
             }
-            item {
+            surfaceItem(key = "world-book") {
                 WearActionButton("世界书", onWorldBook, icon = Icons.Default.Translate)
             }
-            item {
+            surfaceItem(key = "quick-phrases") {
                 WearActionButton("快捷短语", onQuickPhrases, icon = Icons.Default.FormatQuote)
             }
-            item {
+            surfaceItem(key = "prompt-transforms") {
                 WearActionButton("提示词转换", onPromptTransforms, icon = Icons.Default.Translate)
             }
-            item {
+            surfaceItem(key = "translate") {
                 WearActionButton("翻译工作台", onTranslate, icon = Icons.Default.Translate)
             }
         }
         if (section == SettingsSection.VOICE) {
-            item {
+            surfaceItem(key = "tts") {
                 WearActionButton("语音朗读", onVoice, icon = Icons.Default.GraphicEq)
             }
-            item {
+            surfaceItem(key = "stt") {
                 WearActionButton("语音输入", onTranscription, icon = Icons.Default.GraphicEq)
             }
         }
         if (section == SettingsSection.DATA) {
-            item { WearSectionHeader("记录与用量") }
-            item {
+            surfaceItem(key = "usage-header") { WearSectionHeader("记录与用量") }
+            surfaceItem(key = "global-search") {
                 WearActionButton("全局搜索", onGlobalSearch, icon = Icons.Default.Search)
             }
-            item {
+            surfaceItem(key = "stats") {
                 WearActionButton("用量与日志", onStats, icon = Icons.Default.BarChart)
             }
-            item { WearSectionHeader("连接与备份") }
-            item {
+            surfaceItem(key = "backup-header") { WearSectionHeader("连接与备份") }
+            surfaceItem(key = "proxy") {
                 WearActionButton("网络代理", onNetworkProxy, icon = Icons.Default.SettingsEthernet)
             }
-            item {
+            surfaceItem(key = "backup") {
                 WearActionButton("备份与恢复", onBackup, icon = Icons.Default.Backup)
             }
-            item {
+            surfaceItem(key = "cloud-backup") {
                 WearActionButton("S3 云备份", onCloudBackup, icon = Icons.Default.Cloud)
             }
         }

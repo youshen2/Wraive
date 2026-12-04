@@ -31,6 +31,7 @@ import androidx.compose.material.icons.filled.ErrorOutline
 import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.Psychology
+import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.StopCircle
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -52,12 +53,12 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
-import androidx.wear.compose.material3.MaterialTheme
-import androidx.wear.compose.material3.Button
 import androidx.wear.compose.material3.ButtonDefaults
 import androidx.wear.compose.material3.CardDefaults
 import androidx.wear.compose.material3.CircularProgressIndicator
+import androidx.wear.compose.material3.FilledTonalButton
 import androidx.wear.compose.material3.Icon
+import androidx.wear.compose.material3.MaterialTheme
 import androidx.wear.compose.material3.Text
 import coil.compose.AsyncImage
 import moye.wear.wraive.model.AttachmentKind
@@ -80,7 +81,8 @@ internal fun MessageBubble(
     reasoningExpanded: Boolean,
     part: MessagePart = MessagePart.FULL,
     reasoningText: String = "",
-    assistantName: String = ""
+    assistantName: String = "",
+    onRetry: (() -> Unit)? = null
 ) {
     if (part == MessagePart.REASONING) {
         SelectionContainer(modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceContainerLow)) {
@@ -251,7 +253,7 @@ internal fun MessageBubble(
                 }
             }
             if (assistant && part != MessagePart.HEADER) {
-                AssistantMessageStatus(message, showReasoning)
+                AssistantMessageStatus(message, showReasoning, onRetry)
             } else if (!assistant) {
                 val status = when (message.status) {
                     MessageStatus.STREAMING -> " · 生成中"
@@ -319,12 +321,12 @@ private fun ReasoningButton(
     onToggle: () -> Unit
 ) {
     val expansionState = tr(if (expanded) "已展开" else "已收起")
-    Button(
+    FilledTonalButton(
         onClick = onToggle,
         modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
             .semantics { stateDescription = expansionState },
         contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
-        colors = ButtonDefaults.buttonColors(
+        colors = ButtonDefaults.filledTonalButtonColors(
             containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
             contentColor = MaterialTheme.colorScheme.onSurface
         )
@@ -359,7 +361,11 @@ private fun ReasoningButton(
 }
 
 @Composable
-private fun AssistantMessageStatus(message: ChatMessage, showReasoning: Boolean) {
+private fun AssistantMessageStatus(
+    message: ChatMessage,
+    showReasoning: Boolean,
+    onRetry: (() -> Unit)? = null
+) {
     val streaming = message.status == MessageStatus.STREAMING
     // The reasoning button already communicates progress while thinking.
     if (message.status == MessageStatus.COMPLETE ||
@@ -380,22 +386,41 @@ private fun AssistantMessageStatus(message: ChatMessage, showReasoning: Boolean)
     } else {
         MaterialTheme.colorScheme.onSurfaceVariant
     }
-    Row(
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp)
-    ) {
-        if (streaming) {
-            CircularProgressIndicator(modifier = Modifier.size(14.dp), strokeWidth = 2.dp)
-        } else {
-            Icon(
-                if (message.status == MessageStatus.FAILED) Icons.Default.ErrorOutline
-                    else Icons.Default.StopCircle,
-                contentDescription = null,
-                modifier = Modifier.size(14.dp),
-                tint = color
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            if (streaming) {
+                CircularProgressIndicator(modifier = Modifier.size(14.dp), strokeWidth = 2.dp)
+            } else {
+                Icon(
+                    if (message.status == MessageStatus.FAILED) Icons.Default.ErrorOutline
+                        else Icons.Default.StopCircle,
+                    contentDescription = null,
+                    modifier = Modifier.size(14.dp),
+                    tint = color
+                )
+            }
+            Text(text = tr(label), style = MaterialTheme.typography.labelSmall, color = color)
+        }
+        if (onRetry != null && (message.status == MessageStatus.FAILED || message.status == MessageStatus.CANCELLED)) {
+            FilledTonalButton(
+                onClick = onRetry,
+                modifier = Modifier.fillMaxWidth().heightIn(min = 44.dp),
+                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                icon = {
+                    Icon(
+                        Icons.Default.Refresh,
+                        contentDescription = null,
+                        modifier = Modifier.size(16.dp)
+                    )
+                },
+                label = {
+                    Text(tr("重新生成"), style = MaterialTheme.typography.labelSmall)
+                }
             )
         }
-        Text(text = tr(label), style = MaterialTheme.typography.labelSmall, color = color)
     }
 }
 

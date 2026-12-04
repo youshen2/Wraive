@@ -1,5 +1,6 @@
 package moye.wear.wraive.model
 
+import com.google.gson.annotations.SerializedName
 import java.util.UUID
 
 enum class ProviderProtocol {
@@ -67,7 +68,9 @@ data class ModelConfig(
 )
 
 data class ModelRef(
+    @SerializedName(value = "providerId", alternate = ["a"])
     val providerId: String,
+    @SerializedName(value = "modelId", alternate = ["b"])
     val modelId: String
 )
 
