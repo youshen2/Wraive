@@ -2,13 +2,15 @@ package moye.wear.wraive.ui.screens
 
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Chat
 import androidx.compose.material.icons.filled.Add
@@ -28,18 +30,20 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.wear.compose.foundation.lazy.rememberTransformingLazyColumnState
-import androidx.wear.compose.material3.Button
 import androidx.wear.compose.material3.ButtonGroup
-import androidx.wear.compose.material3.EdgeButton
-import androidx.wear.compose.material3.EdgeButtonSize
+import androidx.wear.compose.material3.FilledIconButton
 import androidx.wear.compose.material3.FilledTonalIconButton
 import androidx.wear.compose.material3.Icon
 import androidx.wear.compose.material3.IconButtonDefaults
@@ -51,15 +55,18 @@ import androidx.wear.compose.material3.SwipeToReveal
 import androidx.wear.compose.material3.Text
 import androidx.wear.compose.material3.rememberRevealState
 import kotlinx.coroutines.launch
+import moye.wear.wraive.R
 import moye.wear.wraive.model.Conversation
 import moye.wear.wraive.ui.components.ConfirmActionDialog
 import moye.wear.wraive.ui.components.FullScreenEditor
+import moye.wear.wraive.ui.components.LocalButtonPaddingModifier
 import moye.wear.wraive.ui.components.LocalItemTransformModifier
 import moye.wear.wraive.ui.components.LocalSurfaceTransformation
 import moye.wear.wraive.ui.components.WearActionButton
-import moye.wear.wraive.ui.components.WearInfoCard
+import moye.wear.wraive.ui.components.WearEmptyCard
 import moye.wear.wraive.ui.components.WearListScreen
 import moye.wear.wraive.ui.components.WearSectionHeader
+import moye.wear.wraive.ui.components.WearStatusCard
 import moye.wear.wraive.ui.components.WearTextField
 import moye.wear.wraive.ui.tr
 import java.io.OutputStream
@@ -90,94 +97,133 @@ fun ConversationsScreen(
         )
     }
     WearListScreen(
-        title = if (archived) "归档会话" else "会话",
+        title = if (archived) "归档会话" else "Wraive",
         scrollState = listState,
-        edgeButton = onMenu?.let { openMenu ->
+        showBackButton = archived,
+        headerContent = if (!archived) {
             {
-                EdgeButton(
-                    onClick = openMenu,
-                    buttonSize = EdgeButtonSize.Small
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
-                    Icon(Icons.Default.Menu, contentDescription = tr("打开菜单"))
-                }
-            }
-        }
-    ) {
-        if (!archived && onNewConversation != null) {
-            if (!newConversationHint.isNullOrBlank() || onSearch == null) {
-                surfaceItem(key = "new-conversation") {
-                    WearActionButton(
-                        label = "新对话",
-                        onClick = onNewConversation,
-                        icon = Icons.Default.Add,
-                        primary = true,
-                        secondary = newConversationHint
+                    Image(
+                        painter = painterResource(R.drawable.wraive_mark),
+                        contentDescription = null,
+                        modifier = Modifier
+                            .size(22.dp)
+                            .clip(RoundedCornerShape(6.dp))
+                    )
+                    Text(
+                        text = "Wraive",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
-            } else {
-                surfaceItem(key = "quick-actions-group") {
-                    val primaryInteraction = remember { MutableInteractionSource() }
-                    val searchInteraction = remember { MutableInteractionSource() }
-                    ButtonGroup(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .then(LocalItemTransformModifier.current),
-                        contentPadding = PaddingValues(0.dp),
-                        spacing = 6.dp,
-                        transformation = LocalSurfaceTransformation.current
-                    ) {
-                        Button(
-                            onClick = onNewConversation,
+            }
+        } else {
+            null
+        }
+    ) {
+        if (!archived && (onNewConversation != null || onSearch != null || onMenu != null)) {
+            surfaceItem(key = "quick-actions-group") {
+                val primaryInteraction = remember { MutableInteractionSource() }
+                val searchInteraction = remember { MutableInteractionSource() }
+                val menuInteraction = remember { MutableInteractionSource() }
+                ButtonGroup(
+                    modifier = Modifier
+                        .then(LocalButtonPaddingModifier.current)
+                        .fillMaxWidth()
+                        .then(LocalItemTransformModifier.current),
+                    contentPadding = PaddingValues(0.dp),
+                    spacing = 6.dp,
+                    transformation = LocalSurfaceTransformation.current
+                ) {
+                    onNewConversation?.let { create ->
+                        FilledIconButton(
+                            onClick = create,
                             interactionSource = primaryInteraction,
-                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
+                            shapes = IconButtonDefaults.animatedShapes(),
                             modifier = Modifier
-                                .weight(2.6f)
+                                .height(IconButtonDefaults.DefaultButtonSize)
                                 .animateWidth(primaryInteraction)
-                                .heightIn(min = 52.dp)
                         ) {
                             Icon(
                                 Icons.Default.Add,
-                                contentDescription = null,
-                                modifier = Modifier.size(18.dp)
-                            )
-                            Spacer(Modifier.width(4.dp))
-                            Text(
-                                tr("新对话"),
-                                style = MaterialTheme.typography.labelMedium,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
+                                contentDescription = tr("新对话"),
+                                modifier = Modifier.size(IconButtonDefaults.DefaultIconSize)
                             )
                         }
+                    }
+                    onSearch?.let { openSearch ->
                         FilledTonalIconButton(
-                            onClick = onSearch,
+                            onClick = openSearch,
                             interactionSource = searchInteraction,
                             shapes = IconButtonDefaults.animatedShapes(),
                             modifier = Modifier
-                                .weight(1f)
-                                .minWidth(48.dp)
+                                .height(IconButtonDefaults.DefaultButtonSize)
                                 .animateWidth(searchInteraction)
                         ) {
                             Icon(
                                 Icons.Default.Search,
-                                contentDescription = tr("全局搜索")
+                                contentDescription = tr("全局搜索"),
+                                modifier = Modifier.size(IconButtonDefaults.DefaultIconSize)
                             )
                         }
                     }
+                    onMenu?.let { openMenu ->
+                        FilledTonalIconButton(
+                            onClick = openMenu,
+                            interactionSource = menuInteraction,
+                            shapes = IconButtonDefaults.animatedShapes(),
+                            modifier = Modifier
+                                .height(IconButtonDefaults.DefaultButtonSize)
+                                .animateWidth(menuInteraction)
+                        ) {
+                            Icon(
+                                Icons.Default.Menu,
+                                contentDescription = tr("打开菜单"),
+                                modifier = Modifier.size(IconButtonDefaults.DefaultIconSize)
+                            )
+                        }
+                    }
+                }
+            }
+            if (!newConversationHint.isNullOrBlank() && onNewConversation != null) {
+                surfaceItem(key = "setup-hint") {
+                    WearActionButton(
+                        label = newConversationHint,
+                        secondary = "点此前往配置后开启对话",
+                        onClick = onNewConversation,
+                        icon = Icons.Default.Add,
+                        primary = true
+                    )
                 }
             }
         }
         if (sortedConversations.isEmpty()) {
             surfaceItem(key = "empty-conversations") {
                 if (archived) {
-                    WearInfoCard("还没有归档会话", "归档后的会话会显示在这里。")
+                    WearEmptyCard(
+                        title = "还没有归档会话",
+                        description = "归档后的会话会显示在这里。",
+                        icon = Icons.Default.Archive
+                    )
                 } else {
-                    WearInfoCard("还没有会话", "点击上方新对话，开始第一段对话。")
+                    WearEmptyCard(
+                        title = "还没有会话",
+                        description = "点上方加号开启新对话，或点菜单管理助手与设置。",
+                        icon = Icons.AutoMirrored.Filled.Chat
+                    )
                 }
             }
         }
         sortedConversations.forEach { conversation ->
             item(key = conversation.id, contentType = "conversation") {
                 val revealState = rememberRevealState()
+                val isGenerating = conversation.id in generating
                 val requestDelete = {
                     pendingDelete = conversation
                     pendingRevealState = revealState
@@ -223,34 +269,43 @@ fun ConversationsScreen(
                     },
                     modifier = Modifier.fillMaxWidth()
                 ) {
-                    WearActionButton(
-                        label = conversation.title,
-                        secondary = if (conversation.id in generating) {
-                            "正在生成…"
-                        } else {
-                            conversation.lastMessagePreview
-                        },
-                        icon = when {
-                            conversation.pinned -> Icons.Default.PushPin
-                            conversation.archived -> Icons.Default.Archive
-                            else -> Icons.AutoMirrored.Filled.Chat
-                        },
-                        onClick = { onOpen(conversation) },
-                        onLongClick = { onActions(conversation) },
-                        secondaryMaxLines = 1,
-                        modifier = Modifier.semantics {
-                            customActions = listOf(
-                                CustomAccessibilityAction(deleteLabel) {
-                                    requestDelete()
-                                    true
-                                },
-                                CustomAccessibilityAction(manageLabel) {
-                                    onActions(conversation)
-                                    true
-                                }
-                            )
-                        }
-                    )
+                    val accessibilityModifier = Modifier.semantics {
+                        customActions = listOf(
+                            CustomAccessibilityAction(deleteLabel) {
+                                requestDelete()
+                                true
+                            },
+                            CustomAccessibilityAction(manageLabel) {
+                                onActions(conversation)
+                                true
+                            }
+                        )
+                    }
+                    if (isGenerating) {
+                        WearStatusCard(
+                            title = conversation.title,
+                            statusKey = "running",
+                            statusLabel = "生成中",
+                            detail = conversation.lastMessagePreview.ifBlank { "正在接收助手回复…" },
+                            onClick = { onOpen(conversation) },
+                            onLongClick = { onActions(conversation) },
+                            modifier = accessibilityModifier
+                        )
+                    } else {
+                        WearActionButton(
+                            label = conversation.title,
+                            secondary = conversation.lastMessagePreview,
+                            icon = when {
+                                conversation.pinned -> Icons.Default.PushPin
+                                conversation.archived -> Icons.Default.Archive
+                                else -> Icons.AutoMirrored.Filled.Chat
+                            },
+                            onClick = { onOpen(conversation) },
+                            onLongClick = { onActions(conversation) },
+                            secondaryMaxLines = 1,
+                            modifier = accessibilityModifier
+                        )
+                    }
                 }
             }
         }

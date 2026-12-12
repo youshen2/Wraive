@@ -62,14 +62,16 @@ class NavigationUiTest {
                     AppScaffold { AppNavigation(graph) }
                 }
             }
-            compose.onNodeWithText("新对话").assertIsDisplayed()
+            compose.onNodeWithContentDescription("新对话").assertIsDisplayed()
+            compose.onNodeWithContentDescription("全局搜索").assertIsDisplayed()
+            compose.onNodeWithContentDescription("打开菜单").assertIsDisplayed()
             capture("home")
             scrollToText("会话 1")
             compose.onNodeWithText("会话 1").assertIsDisplayed()
             scrollToText("会话 6")
             compose.onNodeWithText("会话 6").assertIsDisplayed()
-            scrollToEdge("打开菜单")
-            capture("home-menu-edge")
+            compose.onAllNodes(hasScrollAction()).onLast().performScrollToNode(hasContentDescription("打开菜单"))
+            capture("home-menu-top")
             compose.onNodeWithContentDescription("打开菜单").performClick()
             compose.onNodeWithText("新对话").assertIsDisplayed()
             capture("menu")
