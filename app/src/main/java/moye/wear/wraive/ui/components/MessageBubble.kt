@@ -1,8 +1,6 @@
 package moye.wear.wraive.ui.components
 
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.rememberTransformableState
@@ -10,14 +8,18 @@ import androidx.compose.foundation.gestures.transformable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -51,8 +53,6 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.wear.compose.material3.ButtonDefaults
-import androidx.wear.compose.material3.Card
-import androidx.wear.compose.material3.CardDefaults
 import androidx.wear.compose.material3.CircularProgressIndicator
 import androidx.wear.compose.material3.FilledTonalButton
 import androidx.wear.compose.material3.Icon
@@ -95,21 +95,40 @@ internal fun MessageBubble(
 ) {
     val colors = MaterialTheme.colorScheme
     if (part == MessagePart.REASONING) {
-        val blockShape = RoundedCornerShape(14.dp)
-        SelectionContainer(
-            modifier
+        Row(
+            modifier = modifier
                 .fillMaxWidth()
-                .padding(horizontal = 4.dp, vertical = 2.dp)
-                .clip(blockShape)
-                .background(colors.tertiaryContainer.copy(alpha = 0.50f))
-                .border(0.75.dp, colors.tertiary.copy(alpha = 0.22f), blockShape)
+                .padding(start = 2.dp, end = 4.dp),
+            horizontalArrangement = Arrangement.Start
         ) {
-            Text(
-                text = reasoningText.removeSuffix("\n"),
-                modifier = Modifier.padding(horizontal = 13.dp, vertical = 9.dp),
-                style = MaterialTheme.typography.bodySmall.copy(fontSize = 11.5.sp, lineHeight = 16.sp),
-                color = colors.onTertiaryContainer.copy(alpha = 0.90f)
-            )
+            SelectionContainer(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .widthIn(max = 264.dp)
+                    .background(colors.surfaceContainer)
+                    .padding(horizontal = 14.dp, vertical = 3.dp)
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(IntrinsicSize.Min),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .width(2.dp)
+                            .fillMaxHeight()
+                            .clip(CircleShape)
+                            .background(colors.primary.copy(alpha = 0.42f))
+                    )
+                    Text(
+                        text = reasoningText.removeSuffix("\n"),
+                        modifier = Modifier.weight(1f),
+                        style = MaterialTheme.typography.bodySmall.copy(lineHeight = 16.sp),
+                        color = colors.onSurfaceVariant
+                    )
+                }
+            }
         }
         return
     }
@@ -149,21 +168,16 @@ internal fun MessageBubble(
     } else {
         colors.onSurface
     }
-    val borderColor = when {
-        streaming && assistant -> colors.primary.copy(alpha = 0.48f)
-        mine -> colors.primary.copy(alpha = 0.24f)
-        else -> colors.outlineVariant.copy(alpha = 0.55f)
-    }
     val shape = when (part) {
         MessagePart.HEADER -> RoundedCornerShape(
             topStart = 12.dp,
             topEnd = 26.dp,
-            bottomStart = 14.dp,
-            bottomEnd = 14.dp
+            bottomStart = 0.dp,
+            bottomEnd = 0.dp
         )
         MessagePart.FOOTER -> RoundedCornerShape(
-            topStart = 14.dp,
-            topEnd = 14.dp,
+            topStart = 0.dp,
+            topEnd = 0.dp,
             bottomStart = 26.dp,
             bottomEnd = 26.dp
         )
@@ -201,7 +215,6 @@ internal fun MessageBubble(
                 .widthIn(max = 264.dp)
                 .clip(shape)
                 .background(container)
-                .border(if (streaming && assistant) 1.dp else 0.8.dp, borderColor, shape)
                 .combinedClickable(
                     onClick = {
                         if (!assistant && showReasoning && message.reasoning.isNotBlank()) {
@@ -510,15 +523,14 @@ private fun ReasoningHeaderPill(
 ) {
     val colors = MaterialTheme.colorScheme
     val expansionState = tr(if (expanded) "已展开" else "已收起")
-    Card(
+    FilledTonalButton(
         onClick = onToggle,
-        shape = CircleShape,
-        border = BorderStroke(0.75.dp, colors.tertiary.copy(alpha = 0.28f)),
-        colors = CardDefaults.cardColors(
-            containerColor = colors.tertiaryContainer.copy(alpha = 0.88f),
-            contentColor = colors.onTertiaryContainer
+        shape = RoundedCornerShape(18.dp),
+        colors = ButtonDefaults.filledTonalButtonColors(
+            containerColor = colors.surfaceContainerHigh,
+            contentColor = colors.onSurface
         ),
-        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
+        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 9.dp),
         modifier = Modifier
             .fillMaxWidth()
             .heightIn(min = 48.dp)
@@ -527,52 +539,45 @@ private fun ReasoningHeaderPill(
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp)
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            Box(
-                modifier = Modifier
-                    .size(22.dp)
-                    .clip(CircleShape)
-                    .background(colors.tertiary.copy(alpha = 0.20f)),
-                contentAlignment = Alignment.Center
+            if (thinking) {
+                CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
+            } else {
+                Icon(
+                    Icons.Default.Psychology,
+                    contentDescription = null,
+                    tint = colors.primary,
+                    modifier = Modifier.size(18.dp)
+                )
+            }
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(1.dp)
             ) {
-                if (thinking) {
-                    CircularProgressIndicator(modifier = Modifier.size(12.dp), strokeWidth = 1.8.dp)
-                } else {
-                    Icon(
-                        Icons.Default.Psychology,
-                        contentDescription = null,
-                        tint = colors.tertiary,
-                        modifier = Modifier.size(14.dp)
+                Text(
+                    text = tr(if (thinking) "思考中" else "思考过程"),
+                    style = MaterialTheme.typography.labelMedium,
+                    fontWeight = FontWeight.Medium,
+                    color = colors.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                if (metaBadge.isNotBlank()) {
+                    Text(
+                        text = metaBadge,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = colors.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
-            }
-            Text(
-                text = tr(if (thinking) "思考中" else "思考过程"),
-                modifier = Modifier.weight(1f),
-                style = MaterialTheme.typography.labelMedium,
-                fontWeight = FontWeight.SemiBold,
-                color = colors.onTertiaryContainer,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-            if (metaBadge.isNotBlank()) {
-                Text(
-                    text = metaBadge,
-                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.5.sp),
-                    color = colors.onTertiaryContainer.copy(alpha = 0.85f),
-                    maxLines = 1,
-                    modifier = Modifier
-                        .clip(CircleShape)
-                        .background(WraiveTokens.background.copy(alpha = 0.26f))
-                        .padding(horizontal = 6.dp, vertical = 2.dp)
-                )
             }
             Icon(
                 if (expanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
                 contentDescription = null,
-                tint = colors.tertiary,
-                modifier = Modifier.size(16.dp)
+                tint = colors.onSurfaceVariant,
+                modifier = Modifier.size(18.dp)
             )
         }
     }

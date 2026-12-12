@@ -3,7 +3,6 @@ package moye.wear.wraive.ui.components
 import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.net.Uri
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
@@ -86,7 +85,6 @@ internal fun StageActivityCard(
         onClick = {},
         enabled = false,
         shape = CircleShape,
-        border = BorderStroke(0.75.dp, accent.copy(alpha = 0.25f)),
         colors = CardDefaults.cardColors(containerColor = container, contentColor = onContainer),
         contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
         modifier = modifier.fillMaxWidth()
@@ -140,7 +138,6 @@ internal fun SearchSourcesCard(
     Card(
         onClick = onClick,
         shape = CircleShape,
-        border = BorderStroke(0.75.dp, colors.secondary.copy(alpha = 0.24f)),
         colors = CardDefaults.cardColors(
             containerColor = colors.secondaryContainer.copy(alpha = 0.88f),
             contentColor = colors.onSecondaryContainer
@@ -251,7 +248,6 @@ internal fun ToolCallTimelineCard(
         onClick = { onClick?.invoke() },
         enabled = onClick != null,
         shape = if (showFailureDetail) CardDefaults.shape else CircleShape,
-        border = BorderStroke(0.75.dp, tint.copy(alpha = 0.26f)),
         colors = CardDefaults.cardColors(
             containerColor = container,
             contentColor = MaterialTheme.colorScheme.onSurface

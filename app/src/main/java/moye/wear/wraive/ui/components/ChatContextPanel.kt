@@ -1,6 +1,5 @@
 package moye.wear.wraive.ui.components
 
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -88,7 +87,6 @@ internal fun ConversationStatusCard(
         onClick = onOpenPanel,
         modifier = modifier.fillMaxWidth(),
         shape = CardDefaults.shape,
-        border = BorderStroke(0.75.dp, colors.outlineVariant.copy(alpha = 0.5f)),
         colors = CardDefaults.cardColors(containerColor = colors.surfaceContainerLow),
         contentPadding = PaddingValues(horizontal = 13.dp, vertical = 9.dp)
     ) {

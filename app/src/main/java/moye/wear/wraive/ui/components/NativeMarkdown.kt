@@ -4,9 +4,7 @@ import android.content.Context
 import android.util.LruCache
 import android.util.TypedValue
 import android.widget.TextView
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -158,7 +156,6 @@ private fun CodeCard(source: String, language: String) {
             .fillMaxWidth()
             .clip(shape)
             .background(colors.surfaceContainerHigh)
-            .border(BorderStroke(0.75.dp, colors.outlineVariant.copy(alpha = 0.55f)), shape)
             .clickable { openFullscreen = true }
             .padding(9.dp),
         verticalArrangement = Arrangement.spacedBy(6.dp)
@@ -227,7 +224,6 @@ private fun MermaidCard(source: String) {
             .fillMaxWidth()
             .clip(shape)
             .background(colors.surfaceContainerHigh)
-            .border(BorderStroke(0.75.dp, colors.tertiary.copy(alpha = 0.30f)), shape)
             .clickable { openFullscreen = true }
             .padding(9.dp),
         verticalArrangement = Arrangement.spacedBy(6.dp)
