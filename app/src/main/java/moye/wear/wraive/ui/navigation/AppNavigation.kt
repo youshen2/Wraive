@@ -25,6 +25,7 @@ import androidx.wear.compose.navigation.rememberSwipeDismissableNavController
 import kotlinx.coroutines.launch
 import moye.wear.wraive.AppGraph
 import moye.wear.wraive.audio.SpeechController
+import moye.wear.wraive.chat.PromptComposer
 import moye.wear.wraive.model.AssistantProfile
 import moye.wear.wraive.model.AttachmentKind
 import moye.wear.wraive.model.ChatMessage
@@ -250,6 +251,9 @@ fun AppNavigation(graph: AppGraph) {
                 val speechConfig by graph.repository.speechConfig.collectAsStateWithLifecycle()
                 val transcriptionConfig by graph.repository.transcriptionConfig.collectAsStateWithLifecycle()
                 val requestLogs by graph.repository.requestLogs.collectAsStateWithLifecycle()
+                val memories by graph.repository.memories.collectAsStateWithLifecycle()
+                val worldBooks by graph.repository.worldBookEntries.collectAsStateWithLifecycle()
+                val promptComposer = remember { PromptComposer() }
 
                 val id = entry.arguments?.getString("conversationId")
                 val conversation = remember(conversations, id, temporaryConversations.size) {
@@ -270,6 +274,11 @@ fun AppNavigation(graph: AppGraph) {
                     val assistant = remember(assistants, conversation.assistantId) {
                         assistants.firstOrNull { it.id == conversation.assistantId }
                     }
+                    val activeModel = remember(models, assistant?.model) {
+                        assistant?.model?.let { ref ->
+                            models.firstOrNull { it.providerId == ref.providerId && it.id == ref.modelId }
+                        }
+                    }
                     val dailyBudgetUsed = remember(requestLogs, assistant?.id) {
                         assistant?.let { graph.repository.dailyAssistantTokens(it.id) } ?: 0L
                     }
@@ -277,6 +286,23 @@ fun AppNavigation(graph: AppGraph) {
                         graph.chatEngine.observeMessages(conversation.id)
                     }
                     val messages by messageFlow.collectAsState(initial = emptyList())
+                    val contextStatus = remember(
+                        assistant,
+                        activeModel,
+                        memories,
+                        worldBooks,
+                        messages,
+                        conversation.summary
+                    ) {
+                        promptComposer.estimateContextStatus(
+                            assistant = assistant,
+                            model = activeModel,
+                            memories = memories,
+                            worldBookEntries = worldBooks,
+                            messages = messages,
+                            conversationSummary = conversation.summary
+                        )
+                    }
                     val turnStatusFlow = remember(graph.chatEngine, conversation.id) {
                         graph.chatEngine.observeTurnStatus(conversation.id)
                     }
@@ -302,15 +328,19 @@ fun AppNavigation(graph: AppGraph) {
                     ChatScreen(
                         conversation = conversation,
                         assistantName = assistant?.name.orEmpty(),
+                        modelLabel = activeModel?.displayName ?: assistant?.model?.modelId.orEmpty(),
+                        routeId = entry.id,
                         messages = messages,
                         quickPhrases = quickPhrases,
                         generating = conversation.id in generating,
                         turnStatus = turnStatus,
+                        contextStatus = contextStatus,
                         messageContextMeta = messageContextMeta,
                         messageThinkingSeconds = messageThinkingSeconds,
                         reasoningEnabled = assistant?.reasoningEnabled == true,
                         webSearchEnabled = assistant?.webSearchEnabled == true,
                         memoryEnabled = assistant?.memoryEnabled != false,
+                        worldBookActive = assistant?.worldBookIds?.isNotEmpty() == true,
                         onToggleReasoning = assistant?.let { activeAssistant ->
                             {
                                 scope.launch {
@@ -338,6 +368,8 @@ fun AppNavigation(graph: AppGraph) {
                                 }
                             }
                         },
+                        onCompactContext = { graph.chatEngine.compactConversation(conversation) },
+                        onOpenAssistants = { navController.navigate(Routes.ASSISTANTS) },
                         showReasoning = preferences.showReasoning,
                         markdownEnabled = preferences.markdownEnabled,
                         readAttachment = graph.attachmentReader::read,

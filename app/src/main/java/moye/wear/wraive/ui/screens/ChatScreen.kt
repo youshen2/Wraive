@@ -7,6 +7,7 @@ import android.net.Uri
 import android.speech.RecognizerIntent
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -30,6 +31,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.AttachFile
+import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.KeyboardArrowDown
@@ -49,6 +51,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.Offset
@@ -59,6 +62,7 @@ import androidx.compose.ui.input.rotary.onPreRotaryScrollEvent
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -67,6 +71,9 @@ import androidx.compose.ui.window.DialogProperties
 import androidx.wear.compose.foundation.hierarchicalFocusGroup
 import androidx.wear.compose.foundation.lazy.TransformingLazyColumn
 import androidx.wear.compose.foundation.lazy.rememberTransformingLazyColumnState
+import androidx.wear.compose.foundation.pager.HorizontalPager
+import androidx.wear.compose.foundation.pager.PagerDefaults
+import androidx.wear.compose.foundation.pager.rememberPagerState
 import androidx.wear.compose.foundation.requestFocusOnHierarchyActive
 import androidx.wear.compose.foundation.rotary.rotaryScrollable
 import androidx.wear.compose.material3.ButtonDefaults
@@ -75,22 +82,28 @@ import androidx.wear.compose.material3.Dialog
 import androidx.wear.compose.material3.EdgeButton
 import androidx.wear.compose.material3.EdgeButtonDefaults
 import androidx.wear.compose.material3.EdgeButtonSize
+import androidx.wear.compose.material3.FilledTonalButton
 import androidx.wear.compose.material3.FilledTonalIconButton
+import androidx.wear.compose.material3.HorizontalPagerScaffold
 import androidx.wear.compose.material3.Icon
 import androidx.wear.compose.material3.IconButtonDefaults
 import androidx.wear.compose.material3.LinearProgressIndicator
 import androidx.wear.compose.material3.ListHeader
 import androidx.wear.compose.material3.MaterialTheme
+import androidx.wear.compose.material3.PagerScaffoldDefaults
 import androidx.wear.compose.material3.ProgressIndicatorDefaults
 import androidx.wear.compose.material3.ScreenScaffold
 import androidx.wear.compose.material3.Text
 import androidx.wear.compose.material3.lazy.rememberTransformationSpec
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import moye.wear.wraive.R
 import moye.wear.wraive.model.Attachment
 import moye.wear.wraive.model.ChatMessage
 import moye.wear.wraive.model.ChatTurnStage
 import moye.wear.wraive.model.ChatTurnStatus
+import moye.wear.wraive.model.CompactionResult
+import moye.wear.wraive.model.ContextStatusSnapshot
 import moye.wear.wraive.model.Conversation
 import moye.wear.wraive.model.LiveToolCallLog
 import moye.wear.wraive.model.MessageCitation
@@ -98,6 +111,8 @@ import moye.wear.wraive.model.QuickPhrase
 import moye.wear.wraive.model.TranscriptionConfig
 import moye.wear.wraive.model.TranscriptionEngine
 import moye.wear.wraive.ui.components.CapabilityToggleButtonGroup
+import moye.wear.wraive.ui.components.ChatControlPanelPage
+import moye.wear.wraive.ui.components.ConversationStatusCard
 import moye.wear.wraive.ui.components.LocalButtonPaddingModifier
 import moye.wear.wraive.ui.components.LocalItemTransformModifier
 import moye.wear.wraive.ui.components.LocalSurfaceTransformation
@@ -108,12 +123,16 @@ import moye.wear.wraive.ui.components.StageActivityCard
 import moye.wear.wraive.ui.components.ToolCallDetailDialog
 import moye.wear.wraive.ui.components.ToolCallTimelineCard
 import moye.wear.wraive.ui.components.WearActionButton
+import moye.wear.wraive.ui.components.WearBackButton
 import moye.wear.wraive.ui.components.WearFisheyeScope
+import moye.wear.wraive.ui.components.WearInfoCard
+import moye.wear.wraive.ui.components.WearListScreen
 import moye.wear.wraive.ui.components.WearSectionHeader
 import moye.wear.wraive.ui.components.chatMessageItems
 import moye.wear.wraive.ui.components.formatCompactTokens
 import moye.wear.wraive.ui.components.rememberChatRotaryScrollableBehavior
 import moye.wear.wraive.ui.components.rememberWearMultiFilePicker
+import moye.wear.wraive.ui.navigation.watchPagerSwipe
 import moye.wear.wraive.ui.tr
 
 @Composable
@@ -133,15 +152,21 @@ fun ChatScreen(
     onStop: () -> Unit,
     onMessageActions: (ChatMessage) -> Unit,
     assistantName: String = "",
+    modelLabel: String = "",
+    routeId: String? = null,
     turnStatus: ChatTurnStatus? = null,
+    contextStatus: ContextStatusSnapshot? = null,
     messageContextMeta: Map<String, String> = emptyMap(),
     messageThinkingSeconds: Map<String, Double> = emptyMap(),
     reasoningEnabled: Boolean = false,
     webSearchEnabled: Boolean = false,
     memoryEnabled: Boolean = true,
+    worldBookActive: Boolean = false,
     onToggleReasoning: (() -> Unit)? = null,
     onToggleWebSearch: (() -> Unit)? = null,
     onToggleMemory: (() -> Unit)? = null,
+    onCompactContext: (suspend () -> CompactionResult)? = null,
+    onOpenAssistants: (() -> Unit)? = null,
     onRetry: ((ChatMessage) -> Unit)? = null,
     onConversationActions: (() -> Unit)? = null,
     dailyBudgetUsed: Long = 0L,
@@ -154,6 +179,8 @@ fun ChatScreen(
     val rotaryBehavior = rememberChatRotaryScrollableBehavior(state)
     val configuration = LocalConfiguration.current
     val floatingButtonBottom = (configuration.screenHeightDp.dp * 0.25f).coerceIn(36.dp, 52.dp)
+    val hasControlPanel = contextStatus != null || onToggleReasoning != null || onCompactContext != null
+    val pagerState = rememberPagerState(pageCount = { if (hasControlPanel) 2 else 1 })
     var followLatest by remember(conversation.id) { mutableStateOf(true) }
     var lastMessageLayoutRevision by remember(conversation.id) { mutableIntStateOf(0) }
     var expandedReasoningIds by rememberSaveable(conversation.id) { mutableStateOf(emptyList<String>()) }
@@ -184,6 +211,7 @@ fun ChatScreen(
     var draftAttachments by remember(conversation.id) { mutableStateOf<List<Attachment>>(emptyList()) }
     var viewingCitations by remember(conversation.id) { mutableStateOf<List<MessageCitation>?>(null) }
     var inspectingTool by remember(conversation.id) { mutableStateOf<LiveToolCallLog?>(null) }
+    var viewingSummary by remember(conversation.id) { mutableStateOf<String?>(null) }
     val scrollConnection = remember(state) {
         object : NestedScrollConnection {
             override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
@@ -202,8 +230,6 @@ fun ChatScreen(
                 } else if (wasScrolling) {
                     wasScrolling = false
                     followLatest = !canScrollForward
-                } else if (!canScrollForward && !scrolling) {
-                    // Preserve explicit pause (e.g. expanding reasoning), only re-enable after scroll ends.
                 }
             }
     }
@@ -213,187 +239,317 @@ fun ChatScreen(
             state.requestScrollToItem(bottomIndex)
         }
     }
-    Box(
-        Modifier
-            .fillMaxSize()
-            .hierarchicalFocusGroup(active = !showInput && viewingCitations == null && inspectingTool == null)
-    ) {
-        ScreenScaffold(
-            modifier = Modifier.fillMaxSize(),
-            scrollState = state,
-            edgeButton = {
-                val size = EdgeButtonSize.ExtraSmall
-                EdgeButton(
-                    onClick = if (generating) onStop else ({ showInput = true }),
-                    modifier = Modifier.fillMaxWidth(),
-                    buttonSize = size,
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = if (generating) {
-                            MaterialTheme.colorScheme.errorContainer
-                        } else {
-                            MaterialTheme.colorScheme.primary
-                        },
-                        contentColor = if (generating) {
-                            MaterialTheme.colorScheme.onErrorContainer
-                        } else {
-                            MaterialTheme.colorScheme.onPrimary
-                        }
-                    )
-                ) {
-                    Icon(
-                        imageVector = if (generating) Icons.Default.Stop else Icons.Default.Edit,
-                        contentDescription = tr(if (generating) "停止" else "输入"),
-                        modifier = Modifier.size(EdgeButtonDefaults.iconSizeFor(size))
-                    )
-                }
-            }
-        ) { contentPadding ->
-            LazyColumn(
-                modifier = Modifier.fillMaxSize()
-                    .testTag("chat-list")
-                    .nestedScroll(scrollConnection)
-                    .onPreRotaryScrollEvent {
-                        if (it.verticalScrollPixels < 0) followLatest = false
-                        false
-                    }
-                    .requestFocusOnHierarchyActive()
-                    .rotaryScrollable(rotaryBehavior, focusRequester),
-                state = state,
-                contentPadding = contentPadding
-            ) {
-                item(key = "chat-title") {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(bottom = 8.dp)
-                            .then(
-                                if (onConversationActions != null && !conversation.temporary) {
-                                    Modifier.clickable(onClick = onConversationActions)
-                                } else {
-                                    Modifier
-                                }
-                            ),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(4.dp)
-                    ) {
-                        ListHeader(Modifier.fillMaxWidth()) {
-                            Text(
-                                conversation.title,
-                                color = MaterialTheme.colorScheme.primary,
-                                style = MaterialTheme.typography.titleSmall,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-                        ChatBudgetBanner(
-                            sessionUsed = sessionTokensUsed,
-                            sessionLimit = sessionBudgetLimit,
-                            dailyUsed = dailyBudgetUsed,
-                            dailyLimit = dailyBudgetLimit
-                        )
-                    }
-                }
-                if (messages.isEmpty()) {
-                    item(key = "chat-empty") {
-                        Box(
-                            Modifier.fillMaxWidth().height(120.dp),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Text(
-                                tr("想聊点什么？"),
-                                textAlign = TextAlign.Center,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                    }
-                }
-                items(chatItems, key = { it.key }, contentType = {
-                    if (it.part == MessagePart.FULL) it.message.role else it.part
-                }) { item ->
-                    val message = item.message
-                    val isLastMessage = message.id == messages.lastOrNull()?.id
-                    MessageBubble(
-                        message = message,
-                        part = item.part,
-                        reasoningText = item.reasoningText,
-                        reasoningExpanded = message.id in expandedReasoningSet,
-                        assistantName = assistantName,
-                        contextMeta = messageContextMeta[message.id]
-                            ?: if (isLastMessage && generating) turnStatus?.contextMetaLabel().orEmpty() else "",
-                        thinkingSeconds = messageThinkingSeconds[message.id]
-                            ?: if (isLastMessage && generating) turnStatus?.thinkingSeconds() else null,
-                        showReasoning = showReasoning,
-                        markdownEnabled = markdownEnabled,
-                        onLongClick = { onMessageActions(message) },
-                        onOpenSources = { viewingCitations = it },
-                        onInspectTool = { inspectingTool = it },
-                        onRetry = if (onRetry != null && !generating && isLastMessage) {
-                            { onRetry(message) }
-                        } else null,
-                        onReasoningToggle = {
-                            val expanding = message.id !in expandedReasoningSet
-                            if (expanding) followLatest = false
-                            expandedReasoningIds = if (expanding) expandedReasoningIds + message.id
-                                else expandedReasoningIds - message.id
-                        },
-                        modifier = Modifier.testTag("message-${item.key}")
-                            .onSizeChanged {
-                                if (isLastMessage) lastMessageLayoutRevision++
+
+    val feedContent: @Composable () -> Unit = {
+        Box(
+            Modifier
+                .fillMaxSize()
+                .hierarchicalFocusGroup(
+                    active = !showInput &&
+                        viewingCitations == null &&
+                        inspectingTool == null &&
+                        viewingSummary == null &&
+                        pagerState.currentPage == 0
+                )
+        ) {
+            ScreenScaffold(
+                modifier = Modifier.fillMaxSize(),
+                scrollState = state,
+                edgeButton = {
+                    val size = EdgeButtonSize.ExtraSmall
+                    EdgeButton(
+                        onClick = if (generating) onStop else ({ showInput = true }),
+                        modifier = Modifier.fillMaxWidth(),
+                        buttonSize = size,
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = if (generating) {
+                                MaterialTheme.colorScheme.errorContainer
+                            } else {
+                                MaterialTheme.colorScheme.primary
+                            },
+                            contentColor = if (generating) {
+                                MaterialTheme.colorScheme.onErrorContainer
+                            } else {
+                                MaterialTheme.colorScheme.onPrimary
                             }
-                            .padding(
-                                bottom = if (item.part == MessagePart.FULL || item.part == MessagePart.FOOTER) 8.dp else 0.dp
+                        )
+                    ) {
+                        Icon(
+                            imageVector = if (generating) Icons.Default.Stop else Icons.Default.Edit,
+                            contentDescription = tr(if (generating) "停止" else "输入"),
+                            modifier = Modifier.size(EdgeButtonDefaults.iconSizeFor(size))
+                        )
+                    }
+                }
+            ) { contentPadding ->
+                // Chat feed intentionally stays on LazyColumn (no fisheye distortion on reading bubbles).
+                LazyColumn(
+                    modifier = Modifier.fillMaxSize()
+                        .testTag("chat-list")
+                        .nestedScroll(scrollConnection)
+                        .onPreRotaryScrollEvent {
+                            if (it.verticalScrollPixels < 0) followLatest = false
+                            false
+                        }
+                        .requestFocusOnHierarchyActive()
+                        .rotaryScrollable(rotaryBehavior, focusRequester),
+                    state = state,
+                    contentPadding = contentPadding
+                ) {
+                    item(key = "chat-title") {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(bottom = 8.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(5.dp)
+                        ) {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .then(
+                                        if (onConversationActions != null && !conversation.temporary) {
+                                            Modifier.clickable(onClick = onConversationActions)
+                                        } else {
+                                            Modifier
+                                        }
+                                    ),
+                                horizontalAlignment = Alignment.CenterHorizontally
+                            ) {
+                                ListHeader(Modifier.fillMaxWidth()) {
+                                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                        Text(
+                                            conversation.title,
+                                            color = MaterialTheme.colorScheme.primary,
+                                            style = MaterialTheme.typography.titleSmall,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                        if (modelLabel.isNotBlank()) {
+                                            Text(
+                                                modelLabel,
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                            if (hasControlPanel) {
+                                ConversationStatusCard(
+                                    reasoningEnabled = reasoningEnabled,
+                                    webSearchEnabled = webSearchEnabled,
+                                    memoryEnabled = memoryEnabled,
+                                    worldBookActive = worldBookActive,
+                                    contextStatus = contextStatus,
+                                    isCompacting = generating && turnStatus?.stage == ChatTurnStage.COMPACTING,
+                                    onOpenPanel = { scope.launch { pagerState.animateScrollToPage(1) } },
+                                    modifier = Modifier.padding(horizontal = 4.dp)
+                                )
+                            }
+                            ChatBudgetBanner(
+                                sessionUsed = sessionTokensUsed,
+                                sessionLimit = sessionBudgetLimit,
+                                dailyUsed = dailyBudgetUsed,
+                                dailyLimit = dailyBudgetLimit
                             )
-                    )
-                }
-                turnStatus?.takeIf { showLiveStage }?.let { status ->
-                    item(key = "live-stage") {
-                        StageActivityCard(
-                            stage = status.stage,
-                            detail = status.detail.ifBlank { "处理中…" },
-                            contextMeta = status.contextMetaLabel(),
-                            modifier = Modifier
-                                .padding(horizontal = 4.dp, vertical = 3.dp)
-                                .onSizeChanged { lastMessageLayoutRevision++ }
+                        }
+                    }
+                    if (messages.isEmpty()) {
+                        item(key = "chat-empty") {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 8.dp, vertical = 12.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Image(
+                                    painter = painterResource(R.drawable.wraive_mark),
+                                    contentDescription = null,
+                                    modifier = Modifier
+                                        .size(28.dp)
+                                        .clip(RoundedCornerShape(8.dp))
+                                )
+                                Text(
+                                    tr("想聊点什么？"),
+                                    style = MaterialTheme.typography.titleSmall,
+                                    textAlign = TextAlign.Center,
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                                if (hasControlPanel) {
+                                    Text(
+                                        tr("左滑查看上下文与开关"),
+                                        style = MaterialTheme.typography.labelSmall,
+                                        textAlign = TextAlign.Center,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                                filteredQuickPhrases.take(3).forEach { phrase ->
+                                    FilledTonalButton(
+                                        onClick = {
+                                            draftText = phrase.content
+                                            showInput = true
+                                        },
+                                        modifier = Modifier.fillMaxWidth(),
+                                        icon = {
+                                            Icon(
+                                                Icons.Default.AutoAwesome,
+                                                contentDescription = null,
+                                                modifier = Modifier.size(16.dp)
+                                            )
+                                        },
+                                        label = {
+                                            Text(
+                                                phrase.title,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                        }
+                                    )
+                                }
+                            }
+                        }
+                    }
+                    items(chatItems, key = { it.key }, contentType = {
+                        if (it.part == MessagePart.FULL) it.message.role else it.part
+                    }) { item ->
+                        val message = item.message
+                        val isLastMessage = message.id == messages.lastOrNull()?.id
+                        MessageBubble(
+                            message = message,
+                            part = item.part,
+                            reasoningText = item.reasoningText,
+                            reasoningExpanded = message.id in expandedReasoningSet,
+                            assistantName = assistantName,
+                            contextMeta = messageContextMeta[message.id]
+                                ?: if (isLastMessage && generating) turnStatus?.contextMetaLabel().orEmpty() else "",
+                            thinkingSeconds = messageThinkingSeconds[message.id]
+                                ?: if (isLastMessage && generating) turnStatus?.thinkingSeconds() else null,
+                            showReasoning = showReasoning,
+                            markdownEnabled = markdownEnabled,
+                            onLongClick = { onMessageActions(message) },
+                            onOpenSources = { viewingCitations = it },
+                            onInspectTool = { inspectingTool = it },
+                            onRetry = if (onRetry != null && !generating && isLastMessage) {
+                                { onRetry(message) }
+                            } else null,
+                            onReasoningToggle = {
+                                val expanding = message.id !in expandedReasoningSet
+                                if (expanding) followLatest = false
+                                expandedReasoningIds = if (expanding) expandedReasoningIds + message.id
+                                else expandedReasoningIds - message.id
+                            },
+                            modifier = Modifier.testTag("message-${item.key}")
+                                .onSizeChanged {
+                                    if (isLastMessage) lastMessageLayoutRevision++
+                                }
+                                .padding(
+                                    bottom = if (item.part == MessagePart.FULL || item.part == MessagePart.FOOTER) 8.dp else 0.dp
+                                )
                         )
                     }
-                }
-                if (liveRunningTools.isNotEmpty()) {
-                    items(liveRunningTools, key = { "live-tool-${it.id}" }) { toolLog ->
-                        ToolCallTimelineCard(
-                            log = toolLog,
-                            onClick = { inspectingTool = toolLog },
-                            modifier = Modifier
-                                .padding(horizontal = 4.dp, vertical = 2.dp)
-                                .onSizeChanged { lastMessageLayoutRevision++ }
-                        )
+                    turnStatus?.takeIf { showLiveStage }?.let { status ->
+                        item(key = "live-stage") {
+                            StageActivityCard(
+                                stage = status.stage,
+                                detail = status.detail.ifBlank { "处理中…" },
+                                contextMeta = status.contextMetaLabel(),
+                                modifier = Modifier
+                                    .padding(horizontal = 4.dp, vertical = 3.dp)
+                                    .onSizeChanged { lastMessageLayoutRevision++ }
+                            )
+                        }
                     }
-                }
-                item(key = "chat-bottom") {
-                    Spacer(Modifier.fillMaxWidth().height(8.dp).testTag("chat-bottom"))
+                    if (liveRunningTools.isNotEmpty()) {
+                        items(liveRunningTools, key = { "live-tool-${it.id}" }) { toolLog ->
+                            ToolCallTimelineCard(
+                                log = toolLog,
+                                onClick = { inspectingTool = toolLog },
+                                modifier = Modifier
+                                    .padding(horizontal = 4.dp, vertical = 2.dp)
+                                    .onSizeChanged { lastMessageLayoutRevision++ }
+                            )
+                        }
+                    }
+                    item(key = "chat-bottom") {
+                        Spacer(Modifier.fillMaxWidth().height(8.dp).testTag("chat-bottom"))
+                    }
                 }
             }
-        }
-        if (!followLatest && !state.isScrollInProgress && state.canScrollForward) {
-            FilledTonalIconButton(
-                onClick = {
-                    scope.launch {
-                        state.scrollToItem(bottomIndex)
-                        followLatest = true
-                    }
-                },
-                modifier = Modifier.align(Alignment.BottomEnd)
-                    .padding(
-                        end = if (configuration.isScreenRound) 16.dp else 4.dp,
-                        bottom = floatingButtonBottom
-                    )
-                    .size(40.dp)
-                    .testTag("chat-jump-to-bottom"),
-                shapes = IconButtonDefaults.animatedShapes()
-            ) {
-                Icon(Icons.Default.KeyboardArrowDown, contentDescription = tr("回到最新消息"))
+            if (!followLatest && !state.isScrollInProgress && state.canScrollForward) {
+                FilledTonalIconButton(
+                    onClick = {
+                        scope.launch {
+                            state.scrollToItem(bottomIndex)
+                            followLatest = true
+                        }
+                    },
+                    modifier = Modifier.align(Alignment.BottomEnd)
+                        .padding(
+                            end = if (configuration.isScreenRound) 16.dp else 4.dp,
+                            bottom = floatingButtonBottom
+                        )
+                        .size(40.dp)
+                        .testTag("chat-jump-to-bottom"),
+                    shapes = IconButtonDefaults.animatedShapes()
+                ) {
+                    Icon(Icons.Default.KeyboardArrowDown, contentDescription = tr("回到最新消息"))
+                }
             }
         }
     }
+
+    if (hasControlPanel) {
+        HorizontalPagerScaffold(
+            pagerState = pagerState,
+            pageIndicatorAnimationSpec = PagerScaffoldDefaults.FadeOutAnimationSpec
+        ) {
+            HorizontalPager(
+                state = pagerState,
+                modifier = Modifier.watchPagerSwipe(pagerState, routeId),
+                flingBehavior = PagerDefaults.snapFlingBehavior(
+                    state = pagerState,
+                    maxFlingPages = 1,
+                    snapPositionalThreshold = PagerScaffoldDefaults.HighSnapPositionalThreshold,
+                    snapAnimationSpec = MaterialTheme.motionScheme.defaultSpatialSpec()
+                ),
+                rotaryScrollableBehavior = null
+            ) { pageIndex ->
+                if (pageIndex == 0) {
+                    feedContent()
+                } else {
+                    ChatControlPanelPage(
+                        conversation = conversation,
+                        assistantName = assistantName,
+                        modelLabel = modelLabel,
+                        contextStatus = contextStatus,
+                        reasoningEnabled = reasoningEnabled,
+                        webSearchEnabled = webSearchEnabled,
+                        memoryEnabled = memoryEnabled,
+                        generating = generating,
+                        isCompacting = generating && turnStatus?.stage == ChatTurnStage.COMPACTING,
+                        sessionTokensUsed = sessionTokensUsed,
+                        sessionBudgetLimit = sessionBudgetLimit,
+                        dailyBudgetUsed = dailyBudgetUsed,
+                        dailyBudgetLimit = dailyBudgetLimit,
+                        onToggleReasoning = onToggleReasoning,
+                        onToggleWebSearch = onToggleWebSearch,
+                        onToggleMemory = onToggleMemory,
+                        onCompactContext = onCompactContext,
+                        onOpenSummary = { viewingSummary = it },
+                        onConversationActions = onConversationActions,
+                        onOpenAssistants = onOpenAssistants
+                    )
+                }
+            }
+        }
+    } else {
+        feedContent()
+    }
+
     ChatInputDialog(
         visible = showInput,
         text = draftText,
@@ -422,6 +578,7 @@ fun ChatScreen(
             draftAttachments = emptyList()
             followLatest = true
             showInput = false
+            scope.launch { pagerState.scrollToPage(0) }
             onSend(text, attachments)
         }
     )
@@ -434,6 +591,18 @@ fun ChatScreen(
         log = inspectingTool,
         onDismiss = { inspectingTool = null }
     )
+    viewingSummary?.let { summaryText ->
+        Dialog(visible = true, onDismissRequest = { viewingSummary = null }) {
+            WearListScreen(
+                title = "会话摘要",
+                edgeButton = { WearBackButton { viewingSummary = null } }
+            ) {
+                surfaceItem(key = "summary-card") {
+                    WearInfoCard("已压缩的早期对话", summaryText)
+                }
+            }
+        }
+    }
 }
 
 @Composable
