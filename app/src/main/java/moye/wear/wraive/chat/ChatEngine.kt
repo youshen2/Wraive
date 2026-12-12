@@ -21,7 +21,11 @@ import moye.wear.wraive.model.AssistantProfile
 import moye.wear.wraive.model.Attachment
 import moye.wear.wraive.model.BudgetLimitAction
 import moye.wear.wraive.model.ChatMessage
+import moye.wear.wraive.model.ChatTurnStage
+import moye.wear.wraive.model.ChatTurnStatus
+import moye.wear.wraive.model.CompactionResult
 import moye.wear.wraive.model.Conversation
+import moye.wear.wraive.model.LiveToolCallLog
 import moye.wear.wraive.model.MessageRole
 import moye.wear.wraive.model.MessageStatus
 import moye.wear.wraive.model.MemoryCategory
@@ -57,7 +61,46 @@ class ChatEngine(
     private val _activeMessages = MutableStateFlow<Map<String, ChatMessage>>(emptyMap())
     private val _temporaryMessages = MutableStateFlow<Map<String, List<ChatMessage>>>(emptyMap())
     private val _generatingConversationIds = MutableStateFlow<Set<String>>(emptySet())
+    private val _turnStatuses = MutableStateFlow<Map<String, ChatTurnStatus>>(emptyMap())
+    private val _messageContextMeta = MutableStateFlow<Map<String, String>>(emptyMap())
+    private val _messageThinkingSeconds = MutableStateFlow<Map<String, Double>>(emptyMap())
     val generatingConversationIds: StateFlow<Set<String>> = _generatingConversationIds
+    val messageContextMeta: StateFlow<Map<String, String>> = _messageContextMeta
+    val messageThinkingSeconds: StateFlow<Map<String, Double>> = _messageThinkingSeconds
+
+    fun observeTurnStatus(conversationId: String): Flow<ChatTurnStatus?> =
+        _turnStatuses.map { it[conversationId] }.distinctUntilChanged()
+
+    private fun updateTurnStatus(
+        conversationId: String,
+        transform: (ChatTurnStatus) -> ChatTurnStatus
+    ) {
+        val current = _turnStatuses.value[conversationId] ?: ChatTurnStatus()
+        _turnStatuses.value += conversationId to transform(current)
+    }
+
+    private fun ChatTurnStatus.beginThinking(now: Long = System.currentTimeMillis()): ChatTurnStatus =
+        if (thinkingStartedAtMs == null) copy(thinkingStartedAtMs = now) else this
+
+    private fun ChatTurnStatus.pauseThinking(now: Long = System.currentTimeMillis()): ChatTurnStatus {
+        val start = thinkingStartedAtMs ?: return this
+        return copy(
+            accumulatedThinkingMs = accumulatedThinkingMs + (now - start).coerceAtLeast(100L),
+            thinkingStartedAtMs = null
+        )
+    }
+
+    private fun ChatTurnStatus.upsertToolLog(log: LiveToolCallLog): ChatTurnStatus {
+        val list = toolLogs.toMutableList()
+        val idx = list.indexOfFirst { it.id == log.id }
+        if (idx >= 0) list[idx] = log else list.add(log)
+        return copy(toolLogs = list)
+    }
+
+    private fun isSearchTool(toolName: String): Boolean {
+        val lower = toolName.lowercase()
+        return "search" in lower || "fetch" in lower || "web" in lower || "browse" in lower
+    }
 
     fun observeMessages(conversationId: String): Flow<List<ChatMessage>> = combine(
         repository.observeMessages(conversationId),
@@ -207,6 +250,66 @@ class ChatEngine(
             }
         _temporaryMessages.value -= conversationId
         _activeMessages.value -= conversationId
+        _turnStatuses.value -= conversationId
+    }
+
+    suspend fun compactConversation(
+        conversation: Conversation,
+        keepRecent: Int = 8
+    ): CompactionResult {
+        require(conversation.id !in _generatingConversationIds.value) { "正在生成回复，请稍后再压缩" }
+        val assistant = repository.assistants.value.firstOrNull {
+            it.id == conversation.assistantId
+        } ?: error("助手不存在")
+        val modelRef = assistant.model ?: error("请先为助手选择模型")
+        val provider = repository.providers.value.firstOrNull {
+            it.id == modelRef.providerId && it.enabled
+        } ?: error("模型供应商不可用")
+        require(provider.apiKey.isNotBlank()) { "请先填写 ${provider.name} 的 API Key" }
+        val model = repository.models.value.firstOrNull {
+            it.providerId == modelRef.providerId && it.id == modelRef.modelId
+        } ?: ModelConfig(id = modelRef.modelId, providerId = modelRef.providerId)
+        val history = if (conversation.temporary) {
+            _temporaryMessages.value[conversation.id].orEmpty()
+        } else {
+            repository.messages(conversation.id)
+        }
+        val safeKeep = keepRecent.coerceAtLeast(2)
+        val older = if (history.size > safeKeep) history.dropLast(safeKeep) else history.dropLast(1)
+        require(older.isNotEmpty()) { "当前消息数量较少，无需压缩上下文" }
+        _generatingConversationIds.value += conversation.id
+        _turnStatuses.value += conversation.id to ChatTurnStatus(
+            stage = ChatTurnStage.COMPACTING,
+            detail = "正在压缩上下文…"
+        )
+        try {
+            val summary = summarizeMessages(
+                conversation = conversation,
+                assistant = assistant,
+                provider = provider,
+                model = model,
+                older = older,
+                existingSummary = conversation.summary
+            )
+            require(summary.isNotBlank()) { "未能生成有效的会话摘要" }
+            if (!conversation.temporary) {
+                val latest = repository.conversations.value.firstOrNull { it.id == conversation.id } ?: conversation
+                repository.upsertConversation(
+                    latest.copy(summary = summary, updatedAt = System.currentTimeMillis())
+                )
+            }
+            val beforeTokens = older.sumOf(promptComposer::estimateMessageTokens) +
+                promptComposer.estimateTextTokens(conversation.summary)
+            val afterTokens = promptComposer.estimateTextTokens(summary)
+            return CompactionResult(
+                compactedMessageCount = older.size,
+                estimatedSavedTokens = (beforeTokens - afterTokens).coerceAtLeast(0),
+                summary = summary
+            )
+        } finally {
+            _turnStatuses.value -= conversation.id
+            _generatingConversationIds.value -= conversation.id
+        }
     }
 
     private suspend fun generate(
@@ -260,11 +363,15 @@ class ChatEngine(
                 return
             }
 
+            _turnStatuses.value += originalConversation.id to ChatTurnStatus(
+                stage = ChatTurnStage.CONTEXT,
+                detail = "正在准备上下文…"
+            )
             val compressed = compressIfNeeded(originalConversation, assistant, model, initialHistory)
             val contextHistory = assistant.maxContextMessages?.takeIf { it > 0 }?.let { limit ->
                 compressed.history.takeLast(limit)
             } ?: compressed.history
-            val systemPrompt = promptComposer.systemPrompt(
+            val composedContext = promptComposer.composeContext(
                 assistant = assistant,
                 model = model,
                 memories = repository.memories.value,
@@ -272,6 +379,15 @@ class ChatEngine(
                 history = contextHistory,
                 conversationSummary = compressed.summary
             )
+            val systemPrompt = composedContext.systemPrompt
+            updateTurnStatus(originalConversation.id) {
+                it.copy(
+                    stage = ChatTurnStage.PREPARING,
+                    detail = "等待模型响应…",
+                    memoryCount = composedContext.memoryCount,
+                    worldBookCount = composedContext.worldBookCount
+                )
+            }
             val history = promptComposer.transformHistory(
                 contextHistory,
                 repository.promptTransforms.value
@@ -320,17 +436,52 @@ class ChatEngine(
                     var emitImmediately = false
                     when (event) {
                         is StreamEvent.TextDelta -> {
-                            if (contentBuilder.isEmpty()) emitImmediately = true
+                            if (contentBuilder.isEmpty()) {
+                                emitImmediately = true
+                                updateTurnStatus(originalConversation.id) {
+                                    it.pauseThinking().copy(
+                                        stage = ChatTurnStage.GENERATING,
+                                        detail = "回复中…",
+                                        awaitingPostToolText = false
+                                    )
+                                }
+                            }
                             contentBuilder.append(event.text)
                             dirty = true
                         }
                         is StreamEvent.ReasoningDelta -> {
-                            if (reasoningBuilder.isEmpty()) emitImmediately = true
+                            if (reasoningBuilder.isEmpty()) {
+                                emitImmediately = true
+                                updateTurnStatus(originalConversation.id) {
+                                    it.beginThinking().copy(
+                                        stage = ChatTurnStage.THINKING,
+                                        detail = "思考中…"
+                                    )
+                                }
+                            }
                             reasoningBuilder.append(event.text)
                             dirty = true
                         }
                         is StreamEvent.ToolDelta -> {
                             mergeToolDelta(calls, event.call)
+                            val merged = calls[event.call.id] ?: event.call
+                            if (merged.name.isNotBlank()) {
+                                updateTurnStatus(originalConversation.id) {
+                                    it.pauseThinking().copy(
+                                        stage = if (isSearchTool(merged.name)) ChatTurnStage.SEARCHING else ChatTurnStage.TOOL_RUNNING,
+                                        detail = if (isSearchTool(merged.name)) "联网检索中…" else "准备调用 ${merged.name}…",
+                                        awaitingPostToolText = true
+                                    ).upsertToolLog(
+                                        LiveToolCallLog(
+                                            id = merged.id,
+                                            name = merged.name,
+                                            arguments = merged.arguments,
+                                            status = "running",
+                                            detail = "调用中…"
+                                        )
+                                    )
+                                }
+                            }
                             emitImmediately = true
                             dirty = true
                         }
@@ -353,6 +504,17 @@ class ChatEngine(
                     }
                 }
                 val assistantMessage = active(MessageStatus.COMPLETE)
+                val finalTurn = _turnStatuses.value[originalConversation.id]?.pauseThinking()
+                if (finalTurn != null) {
+                    _turnStatuses.value += originalConversation.id to finalTurn
+                    val meta = finalTurn.contextMetaLabel()
+                    if (meta.isNotEmpty()) {
+                        _messageContextMeta.value += assistantMessage.id to meta
+                    }
+                    finalTurn.thinkingSeconds()?.let { secs ->
+                        _messageThinkingSeconds.value += assistantMessage.id to secs
+                    }
+                }
                 repository.upsertMessage(assistantMessage, originalConversation.temporary)
                 completedUsage += usage
                 history += assistantMessage
@@ -365,7 +527,37 @@ class ChatEngine(
 
                 calls.values.forEach { call ->
                     currentCoroutineContext().ensureActive()
+                    updateTurnStatus(originalConversation.id) {
+                        it.pauseThinking().copy(
+                            stage = if (isSearchTool(call.name)) ChatTurnStage.SEARCHING else ChatTurnStage.TOOL_RUNNING,
+                            detail = if (isSearchTool(call.name)) "联网检索中…" else "执行 ${call.name}…",
+                            awaitingPostToolText = true
+                        ).upsertToolLog(
+                            LiveToolCallLog(
+                                id = call.id,
+                                name = call.name,
+                                arguments = call.arguments,
+                                status = "running",
+                                detail = "执行中…"
+                            )
+                        )
+                    }
                     val completed = toolRuntime.execute(call, tools)
+                    updateTurnStatus(originalConversation.id) {
+                        it.copy(
+                            stage = ChatTurnStage.GENERATING,
+                            detail = "整理工具结果中…",
+                            awaitingPostToolText = true
+                        ).upsertToolLog(
+                            LiveToolCallLog(
+                                id = completed.id,
+                                name = completed.name,
+                                arguments = completed.arguments,
+                                status = if (completed.error == null) "succeeded" else "failed",
+                                detail = (completed.error ?: completed.result.orEmpty()).take(160)
+                            )
+                        )
+                    }
                     val toolMessage = ChatMessage(
                         conversationId = originalConversation.id,
                         role = MessageRole.TOOL,
@@ -393,6 +585,9 @@ class ChatEngine(
                 assistant.memoryEnabled &&
                 assistant.autoMemoryExtraction
             ) {
+                updateTurnStatus(originalConversation.id) {
+                    it.copy(stage = ChatTurnStage.EXTRACTING_MEMORY, detail = "正在整理长期记忆…")
+                }
                 completedUsage += runCatching {
                     extractMemories(
                         conversation = originalConversation,
@@ -439,6 +634,7 @@ class ChatEngine(
             }
         } finally {
             _activeMessages.value -= originalConversation.id
+            _turnStatuses.value -= originalConversation.id
             _generatingConversationIds.value -= originalConversation.id
             jobs.remove(originalConversation.id)
             if (background) GenerationService.end(context)
@@ -457,15 +653,46 @@ class ChatEngine(
         if (estimateTokens(history) < model.maxContextTokens * 3 / 4 || history.size <= 10) {
             return CompressedContext(history, conversation.summary)
         }
+        updateTurnStatus(conversation.id) {
+            it.copy(stage = ChatTurnStage.COMPACTING, detail = "正在压缩上下文…")
+        }
         val keep = history.takeLast(8)
         val older = history.dropLast(8)
         val provider = repository.providers.value.first { it.id == model.providerId }
+        val summary = summarizeMessages(
+            conversation = conversation,
+            assistant = assistant,
+            provider = provider,
+            model = model,
+            older = older,
+            existingSummary = conversation.summary
+        )
+        if (summary.isNotBlank() && !conversation.temporary) {
+            repository.upsertConversation(
+                (repository.conversations.value.firstOrNull { it.id == conversation.id } ?: conversation)
+                    .copy(summary = summary, updatedAt = System.currentTimeMillis())
+            )
+        }
+        return CompressedContext(keep, summary.ifBlank { conversation.summary })
+    }
+
+    private suspend fun summarizeMessages(
+        conversation: Conversation,
+        assistant: AssistantProfile,
+        provider: moye.wear.wraive.model.ProviderConfig,
+        model: ModelConfig,
+        older: List<ChatMessage>,
+        existingSummary: String
+    ): String {
         val summaryRequest = ChatMessage(
             conversationId = conversation.id,
             role = MessageRole.USER,
             content = buildString {
                 append("Summarize the following conversation accurately and compactly. ")
                 append("Preserve decisions, facts, user preferences, unresolved tasks, and tool results.\n\n")
+                if (existingSummary.isNotBlank()) {
+                    append("Previous summary:\n$existingSummary\n\n")
+                }
                 older.forEach { append("${it.role}: ${it.content}\n") }
             }
         )
@@ -485,13 +712,7 @@ class ChatEngine(
         ).collect { event ->
             if (event is StreamEvent.TextDelta) summary += event.text
         }
-        if (summary.isNotBlank()) {
-            repository.upsertConversation(
-                (repository.conversations.value.firstOrNull { it.id == conversation.id } ?: conversation)
-                    .copy(summary = summary, updatedAt = System.currentTimeMillis())
-            )
-        }
-        return CompressedContext(keep, summary.ifBlank { conversation.summary })
+        return summary.trim()
     }
 
     private suspend fun persistInterrupted(

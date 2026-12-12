@@ -145,3 +145,66 @@ sealed interface StreamEvent {
     data class Usage(val usage: TokenUsage) : StreamEvent
     data object Completed : StreamEvent
 }
+
+enum class ChatTurnStage {
+    PREPARING,
+    CONTEXT,
+    COMPACTING,
+    THINKING,
+    SEARCHING,
+    TOOL_RUNNING,
+    GENERATING,
+    EXTRACTING_MEMORY
+}
+
+data class LiveToolCallLog(
+    val id: String,
+    val name: String,
+    val arguments: String = "",
+    val status: String = "running",
+    val detail: String = ""
+)
+
+data class ChatTurnStatus(
+    val stage: ChatTurnStage = ChatTurnStage.PREPARING,
+    val detail: String = "",
+    val thinkingStartedAtMs: Long? = null,
+    val accumulatedThinkingMs: Long = 0L,
+    val awaitingPostToolText: Boolean = false,
+    val toolLogs: List<LiveToolCallLog> = emptyList(),
+    val memoryCount: Int = 0,
+    val worldBookCount: Int = 0
+) {
+    fun thinkingSeconds(nowMs: Long = System.currentTimeMillis()): Double? {
+        val activeMs = thinkingStartedAtMs?.let { (nowMs - it).coerceAtLeast(100L) } ?: 0L
+        val totalMs = accumulatedThinkingMs + activeMs
+        return if (totalMs > 0L) totalMs / 1000.0 else null
+    }
+
+    fun contextMetaLabel(): String = buildList {
+        if (worldBookCount > 0) add("$worldBookCount 世界书")
+        if (memoryCount > 0) add("$memoryCount 记忆")
+    }.joinToString(" · ")
+}
+
+data class ContextStatusSnapshot(
+    val totalTokens: Int,
+    val contextWindow: Int,
+    val effectiveInputBudget: Int,
+    val usageRatio: Float,
+    val systemTokens: Int,
+    val memoryWorldBookTokens: Int,
+    val historyTokens: Int,
+    val summaryTokens: Int,
+    val memoryCount: Int,
+    val worldBookCount: Int,
+    val totalMessageCount: Int,
+    val includedMessageCount: Int,
+    val hasSummary: Boolean
+)
+
+data class CompactionResult(
+    val compactedMessageCount: Int,
+    val estimatedSavedTokens: Int,
+    val summary: String
+)
