@@ -277,6 +277,12 @@ fun AppNavigation(graph: AppGraph) {
                         graph.chatEngine.observeMessages(conversation.id)
                     }
                     val messages by messageFlow.collectAsState(initial = emptyList())
+                    val turnStatusFlow = remember(graph.chatEngine, conversation.id) {
+                        graph.chatEngine.observeTurnStatus(conversation.id)
+                    }
+                    val turnStatus by turnStatusFlow.collectAsState(initial = null)
+                    val messageContextMeta by graph.chatEngine.messageContextMeta.collectAsStateWithLifecycle()
+                    val messageThinkingSeconds by graph.chatEngine.messageThinkingSeconds.collectAsStateWithLifecycle()
                     val openedAt = remember(conversation.id) { System.currentTimeMillis() }
                     var autoSpokenId by remember(conversation.id) { mutableStateOf<String?>(null) }
                     LaunchedEffect(messages.lastOrNull()?.id, messages.lastOrNull()?.status, preferences.autoSpeakReplies) {
@@ -299,6 +305,39 @@ fun AppNavigation(graph: AppGraph) {
                         messages = messages,
                         quickPhrases = quickPhrases,
                         generating = conversation.id in generating,
+                        turnStatus = turnStatus,
+                        messageContextMeta = messageContextMeta,
+                        messageThinkingSeconds = messageThinkingSeconds,
+                        reasoningEnabled = assistant?.reasoningEnabled == true,
+                        webSearchEnabled = assistant?.webSearchEnabled == true,
+                        memoryEnabled = assistant?.memoryEnabled != false,
+                        onToggleReasoning = assistant?.let { activeAssistant ->
+                            {
+                                scope.launch {
+                                    graph.repository.upsertAssistant(
+                                        activeAssistant.copy(reasoningEnabled = !activeAssistant.reasoningEnabled)
+                                    )
+                                }
+                            }
+                        },
+                        onToggleWebSearch = assistant?.let { activeAssistant ->
+                            {
+                                scope.launch {
+                                    graph.repository.upsertAssistant(
+                                        activeAssistant.copy(webSearchEnabled = !activeAssistant.webSearchEnabled)
+                                    )
+                                }
+                            }
+                        },
+                        onToggleMemory = assistant?.let { activeAssistant ->
+                            {
+                                scope.launch {
+                                    graph.repository.upsertAssistant(
+                                        activeAssistant.copy(memoryEnabled = !activeAssistant.memoryEnabled)
+                                    )
+                                }
+                            }
+                        },
                         showReasoning = preferences.showReasoning,
                         markdownEnabled = preferences.markdownEnabled,
                         readAttachment = graph.attachmentReader::read,

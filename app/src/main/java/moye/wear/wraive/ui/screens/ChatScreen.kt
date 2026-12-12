@@ -89,14 +89,24 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import moye.wear.wraive.model.Attachment
 import moye.wear.wraive.model.ChatMessage
+import moye.wear.wraive.model.ChatTurnStage
+import moye.wear.wraive.model.ChatTurnStatus
 import moye.wear.wraive.model.Conversation
+import moye.wear.wraive.model.LiveToolCallLog
+import moye.wear.wraive.model.MessageCitation
 import moye.wear.wraive.model.QuickPhrase
 import moye.wear.wraive.model.TranscriptionConfig
 import moye.wear.wraive.model.TranscriptionEngine
+import moye.wear.wraive.ui.components.CapabilityToggleButtonGroup
+import moye.wear.wraive.ui.components.LocalButtonPaddingModifier
 import moye.wear.wraive.ui.components.LocalItemTransformModifier
 import moye.wear.wraive.ui.components.LocalSurfaceTransformation
 import moye.wear.wraive.ui.components.MessageBubble
 import moye.wear.wraive.ui.components.MessagePart
+import moye.wear.wraive.ui.components.SearchSourcesDialog
+import moye.wear.wraive.ui.components.StageActivityCard
+import moye.wear.wraive.ui.components.ToolCallDetailDialog
+import moye.wear.wraive.ui.components.ToolCallTimelineCard
 import moye.wear.wraive.ui.components.WearActionButton
 import moye.wear.wraive.ui.components.WearFisheyeScope
 import moye.wear.wraive.ui.components.WearSectionHeader
@@ -123,6 +133,15 @@ fun ChatScreen(
     onStop: () -> Unit,
     onMessageActions: (ChatMessage) -> Unit,
     assistantName: String = "",
+    turnStatus: ChatTurnStatus? = null,
+    messageContextMeta: Map<String, String> = emptyMap(),
+    messageThinkingSeconds: Map<String, Double> = emptyMap(),
+    reasoningEnabled: Boolean = false,
+    webSearchEnabled: Boolean = false,
+    memoryEnabled: Boolean = true,
+    onToggleReasoning: (() -> Unit)? = null,
+    onToggleWebSearch: (() -> Unit)? = null,
+    onToggleMemory: (() -> Unit)? = null,
     onRetry: ((ChatMessage) -> Unit)? = null,
     onConversationActions: (() -> Unit)? = null,
     dailyBudgetUsed: Long = 0L,
@@ -148,10 +167,23 @@ fun ChatScreen(
     val sessionTokensUsed = remember(messages) {
         messages.sumOf { it.usage.totalTokens.toLong() }
     }
-    val bottomIndex = if (messages.isEmpty()) 2 else chatItems.size + 1
+    val showLiveStage = generating && turnStatus != null && (
+        turnStatus.stage == ChatTurnStage.COMPACTING ||
+            turnStatus.stage == ChatTurnStage.SEARCHING ||
+            turnStatus.stage == ChatTurnStage.TOOL_RUNNING ||
+            turnStatus.stage == ChatTurnStage.EXTRACTING_MEMORY ||
+            turnStatus.awaitingPostToolText
+        )
+    val liveRunningTools = remember(generating, turnStatus) {
+        if (generating) turnStatus?.toolLogs?.filter { it.status == "running" }.orEmpty() else emptyList()
+    }
+    val extraLiveItems = (if (showLiveStage) 1 else 0) + liveRunningTools.size
+    val bottomIndex = (if (messages.isEmpty()) 2 else chatItems.size + 1) + extraLiveItems
     var showInput by remember { mutableStateOf(false) }
     var draftText by rememberSaveable(conversation.id) { mutableStateOf("") }
     var draftAttachments by remember(conversation.id) { mutableStateOf<List<Attachment>>(emptyList()) }
+    var viewingCitations by remember(conversation.id) { mutableStateOf<List<MessageCitation>?>(null) }
+    var inspectingTool by remember(conversation.id) { mutableStateOf<LiveToolCallLog?>(null) }
     val scrollConnection = remember(state) {
         object : NestedScrollConnection {
             override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
@@ -161,18 +193,31 @@ fun ChatScreen(
         }
     }
     LaunchedEffect(state) {
+        var wasScrolling = false
         snapshotFlow { state.isScrollInProgress to state.canScrollForward }
             .collect { (scrolling, canScrollForward) ->
-                if (!scrolling && !canScrollForward) followLatest = true
+                if (scrolling) {
+                    wasScrolling = true
+                    if (canScrollForward) followLatest = false
+                } else if (wasScrolling) {
+                    wasScrolling = false
+                    followLatest = !canScrollForward
+                } else if (!canScrollForward && !scrolling) {
+                    // Preserve explicit pause (e.g. expanding reasoning), only re-enable after scroll ends.
+                }
             }
     }
     // Follow measured growth instead of restarting an animation for every token.
     LaunchedEffect(bottomIndex, lastMessageLayoutRevision, followLatest, state.isScrollInProgress) {
-        if (followLatest && messages.isNotEmpty() && !state.isScrollInProgress) {
+        if (followLatest && (messages.isNotEmpty() || extraLiveItems > 0) && !state.isScrollInProgress) {
             state.requestScrollToItem(bottomIndex)
         }
     }
-    Box(Modifier.fillMaxSize().hierarchicalFocusGroup(active = !showInput)) {
+    Box(
+        Modifier
+            .fillMaxSize()
+            .hierarchicalFocusGroup(active = !showInput && viewingCitations == null && inspectingTool == null)
+    ) {
         ScreenScaffold(
             modifier = Modifier.fillMaxSize(),
             scrollState = state,
@@ -273,9 +318,15 @@ fun ChatScreen(
                         reasoningText = item.reasoningText,
                         reasoningExpanded = message.id in expandedReasoningSet,
                         assistantName = assistantName,
+                        contextMeta = messageContextMeta[message.id]
+                            ?: if (isLastMessage && generating) turnStatus?.contextMetaLabel().orEmpty() else "",
+                        thinkingSeconds = messageThinkingSeconds[message.id]
+                            ?: if (isLastMessage && generating) turnStatus?.thinkingSeconds() else null,
                         showReasoning = showReasoning,
                         markdownEnabled = markdownEnabled,
                         onLongClick = { onMessageActions(message) },
+                        onOpenSources = { viewingCitations = it },
+                        onInspectTool = { inspectingTool = it },
                         onRetry = if (onRetry != null && !generating && isLastMessage) {
                             { onRetry(message) }
                         } else null,
@@ -294,12 +345,35 @@ fun ChatScreen(
                             )
                     )
                 }
+                turnStatus?.takeIf { showLiveStage }?.let { status ->
+                    item(key = "live-stage") {
+                        StageActivityCard(
+                            stage = status.stage,
+                            detail = status.detail.ifBlank { "处理中…" },
+                            contextMeta = status.contextMetaLabel(),
+                            modifier = Modifier
+                                .padding(horizontal = 4.dp, vertical = 3.dp)
+                                .onSizeChanged { lastMessageLayoutRevision++ }
+                        )
+                    }
+                }
+                if (liveRunningTools.isNotEmpty()) {
+                    items(liveRunningTools, key = { "live-tool-${it.id}" }) { toolLog ->
+                        ToolCallTimelineCard(
+                            log = toolLog,
+                            onClick = { inspectingTool = toolLog },
+                            modifier = Modifier
+                                .padding(horizontal = 4.dp, vertical = 2.dp)
+                                .onSizeChanged { lastMessageLayoutRevision++ }
+                        )
+                    }
+                }
                 item(key = "chat-bottom") {
                     Spacer(Modifier.fillMaxWidth().height(8.dp).testTag("chat-bottom"))
                 }
             }
         }
-        if (!followLatest && !state.isScrollInProgress) {
+        if (!followLatest && !state.isScrollInProgress && state.canScrollForward) {
             FilledTonalIconButton(
                 onClick = {
                     scope.launch {
@@ -332,6 +406,12 @@ fun ChatScreen(
         startRecording = startRecording,
         stopAndTranscribe = stopAndTranscribe,
         cancelRecording = cancelRecording,
+        reasoningEnabled = reasoningEnabled,
+        webSearchEnabled = webSearchEnabled,
+        memoryEnabled = memoryEnabled,
+        onToggleReasoning = onToggleReasoning,
+        onToggleWebSearch = onToggleWebSearch,
+        onToggleMemory = onToggleMemory,
         onDismiss = {
             cancelRecording()
             showInput = false
@@ -344,6 +424,15 @@ fun ChatScreen(
             showInput = false
             onSend(text, attachments)
         }
+    )
+    SearchSourcesDialog(
+        visible = viewingCitations != null,
+        citations = viewingCitations.orEmpty(),
+        onDismiss = { viewingCitations = null }
+    )
+    ToolCallDetailDialog(
+        log = inspectingTool,
+        onDismiss = { inspectingTool = null }
     )
 }
 
@@ -404,6 +493,12 @@ private fun ChatInputDialog(
     startRecording: () -> Unit,
     stopAndTranscribe: suspend (TranscriptionConfig) -> String,
     cancelRecording: () -> Unit,
+    reasoningEnabled: Boolean,
+    webSearchEnabled: Boolean,
+    memoryEnabled: Boolean,
+    onToggleReasoning: (() -> Unit)?,
+    onToggleWebSearch: (() -> Unit)?,
+    onToggleMemory: (() -> Unit)?,
     onDismiss: () -> Unit,
     onSend: (String, List<Attachment>) -> Unit
 ) {
@@ -664,6 +759,24 @@ private fun ChatInputDialog(
                         attachmentError?.let { error ->
                             item(key = "attachment-error") {
                                 Text(error, color = MaterialTheme.colorScheme.error)
+                            }
+                        }
+                        if (onToggleReasoning != null && onToggleWebSearch != null && onToggleMemory != null) {
+                            surfaceItem(key = "input-capabilities") {
+                                CapabilityToggleButtonGroup(
+                                    reasoningEnabled = reasoningEnabled,
+                                    webSearchEnabled = webSearchEnabled,
+                                    memoryEnabled = memoryEnabled,
+                                    enabled = !inputBusy,
+                                    transformation = LocalSurfaceTransformation.current,
+                                    modifier = Modifier
+                                        .then(LocalButtonPaddingModifier.current)
+                                        .fillMaxWidth()
+                                        .then(LocalItemTransformModifier.current),
+                                    onToggleReasoning = onToggleReasoning,
+                                    onToggleWebSearch = onToggleWebSearch,
+                                    onToggleMemory = onToggleMemory
+                                )
                             }
                         }
                         if (quickPhrases.isNotEmpty()) {

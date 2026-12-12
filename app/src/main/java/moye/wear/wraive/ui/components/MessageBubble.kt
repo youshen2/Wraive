@@ -1,31 +1,29 @@
 package moye.wear.wraive.ui.components
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
-import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.rememberTransformableState
 import androidx.compose.foundation.gestures.transformable
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.shape.CornerSize
 import androidx.compose.foundation.text.selection.SelectionContainer
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.AttachFile
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.ErrorOutline
 import androidx.compose.material.icons.filled.ExpandLess
@@ -33,27 +31,27 @@ import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.Psychology
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.StopCircle
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.LinkAnnotation
-import androidx.compose.ui.text.SpanStyle
-import androidx.compose.ui.text.TextLinkStyles
-import androidx.compose.ui.text.buildAnnotatedString
-import androidx.compose.ui.text.withLink
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.wear.compose.material3.ButtonDefaults
+import androidx.wear.compose.material3.Card
 import androidx.wear.compose.material3.CardDefaults
 import androidx.wear.compose.material3.CircularProgressIndicator
 import androidx.wear.compose.material3.FilledTonalButton
@@ -61,14 +59,21 @@ import androidx.wear.compose.material3.Icon
 import androidx.wear.compose.material3.MaterialTheme
 import androidx.wear.compose.material3.Text
 import coil.compose.AsyncImage
-import moye.wear.wraive.model.AttachmentKind
 import moye.wear.wraive.model.Attachment
+import moye.wear.wraive.model.AttachmentKind
 import moye.wear.wraive.model.ChatMessage
+import moye.wear.wraive.model.LiveToolCallLog
+import moye.wear.wraive.model.MessageCitation
 import moye.wear.wraive.model.MessageRole
 import moye.wear.wraive.model.MessageStatus
+import moye.wear.wraive.ui.theme.WraiveTokens
+import moye.wear.wraive.ui.theme.formatCacheHitSuffix
+import moye.wear.wraive.ui.theme.formatCharCount
+import moye.wear.wraive.ui.theme.formatTokenCount
 import moye.wear.wraive.ui.tr
 import java.text.DateFormat
 import java.util.Date
+import java.util.Locale
 
 @Composable
 internal fun MessageBubble(
@@ -82,68 +87,136 @@ internal fun MessageBubble(
     part: MessagePart = MessagePart.FULL,
     reasoningText: String = "",
     assistantName: String = "",
+    contextMeta: String = "",
+    thinkingSeconds: Double? = null,
+    onOpenSources: ((List<MessageCitation>) -> Unit)? = null,
+    onInspectTool: ((LiveToolCallLog) -> Unit)? = null,
     onRetry: (() -> Unit)? = null
 ) {
+    val colors = MaterialTheme.colorScheme
     if (part == MessagePart.REASONING) {
-        SelectionContainer(modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceContainerLow)) {
+        val blockShape = RoundedCornerShape(14.dp)
+        SelectionContainer(
+            modifier
+                .fillMaxWidth()
+                .padding(horizontal = 4.dp, vertical = 2.dp)
+                .clip(blockShape)
+                .background(colors.tertiaryContainer.copy(alpha = 0.50f))
+                .border(0.75.dp, colors.tertiary.copy(alpha = 0.22f), blockShape)
+        ) {
             Text(
                 text = reasoningText.removeSuffix("\n"),
-                modifier = Modifier.padding(horizontal = 18.dp),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
+                modifier = Modifier.padding(horizontal = 13.dp, vertical = 9.dp),
+                style = MaterialTheme.typography.bodySmall.copy(fontSize = 11.5.sp, lineHeight = 16.sp),
+                color = colors.onTertiaryContainer.copy(alpha = 0.90f)
             )
         }
         return
     }
     if (message.role == MessageRole.TOOL) {
-        ToolMessage(message, modifier)
+        val call = message.toolCalls.firstOrNull()
+        val log = remember(message.id, message.status, message.content, call) {
+            LiveToolCallLog(
+                id = call?.id ?: message.id,
+                name = call?.name.orEmpty(),
+                arguments = call?.arguments.orEmpty(),
+                status = when (message.status) {
+                    MessageStatus.FAILED -> "failed"
+                    MessageStatus.STREAMING -> "running"
+                    else -> "succeeded"
+                },
+                detail = message.content
+            )
+        }
+        ToolCallTimelineCard(
+            log = log,
+            onClick = onInspectTool?.let { inspect -> { inspect(log) } },
+            modifier = modifier.padding(horizontal = 4.dp, vertical = 2.dp)
+        )
         return
     }
+
     val mine = message.role == MessageRole.USER
     val assistant = message.role == MessageRole.ASSISTANT
+    val streaming = message.status == MessageStatus.STREAMING
     val container = when {
-        mine -> MaterialTheme.colorScheme.primaryContainer
-        assistant -> MaterialTheme.colorScheme.surfaceContainerLow
-        else -> MaterialTheme.colorScheme.surfaceContainer
+        mine -> colors.primaryContainer
+        assistant -> colors.surfaceContainer
+        else -> colors.surfaceContainerLow
     }
     val contentColor = if (mine) {
-        MaterialTheme.colorScheme.onPrimaryContainer
+        colors.onPrimaryContainer
     } else {
-        MaterialTheme.colorScheme.onSurface
+        colors.onSurface
+    }
+    val borderColor = when {
+        streaming && assistant -> colors.primary.copy(alpha = 0.48f)
+        mine -> colors.primary.copy(alpha = 0.24f)
+        else -> colors.outlineVariant.copy(alpha = 0.55f)
     }
     val shape = when (part) {
-        MessagePart.HEADER -> MaterialTheme.shapes.large.copy(bottomStart = CornerSize(0.dp), bottomEnd = CornerSize(0.dp))
-        MessagePart.FOOTER -> MaterialTheme.shapes.large.copy(topStart = CornerSize(0.dp), topEnd = CornerSize(0.dp))
-        else -> if (assistant) CardDefaults.shape else RoundedCornerShape(
-            topStart = 24.dp,
-            topEnd = 24.dp,
-            bottomStart = if (mine) 24.dp else 8.dp,
-            bottomEnd = if (mine) 8.dp else 24.dp
+        MessagePart.HEADER -> RoundedCornerShape(
+            topStart = 12.dp,
+            topEnd = 26.dp,
+            bottomStart = 14.dp,
+            bottomEnd = 14.dp
+        )
+        MessagePart.FOOTER -> RoundedCornerShape(
+            topStart = 14.dp,
+            topEnd = 14.dp,
+            bottomStart = 26.dp,
+            bottomEnd = 26.dp
+        )
+        else -> RoundedCornerShape(
+            topStart = if (assistant) 12.dp else 26.dp,
+            topEnd = 26.dp,
+            bottomStart = 26.dp,
+            bottomEnd = if (mine) 10.dp else 26.dp
         )
     }
     val timestamp = remember(message.createdAt) {
         DateFormat.getTimeInstance(DateFormat.SHORT).format(Date(message.createdAt))
     }
+    val tokenMeta = remember(message.usage, assistant, streaming) {
+        if (assistant && !streaming && message.usage.totalTokens > 0) {
+            "${formatTokenCount(message.usage.inputTokens.toLong())}↑ " +
+                "${formatTokenCount(message.usage.outputTokens.toLong())}↓" +
+                formatCacheHitSuffix(message.usage.cachedTokens, message.usage.inputTokens)
+        } else {
+            ""
+        }
+    }
     var previewImage by remember(message.id) { mutableStateOf<Attachment?>(null) }
+    var localShowSources by remember(message.id) { mutableStateOf(false) }
+
     Row(
-        modifier = modifier.fillMaxWidth(),
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(start = if (mine) 10.dp else 2.dp, end = if (mine) 2.dp else 4.dp),
         horizontalArrangement = if (mine) Arrangement.End else Arrangement.Start
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .widthIn(max = 260.dp)
+                .widthIn(max = 264.dp)
                 .clip(shape)
                 .background(container)
-                .combinedClickable(onClick = {
-                    if (!assistant && showReasoning && message.reasoning.isNotBlank()) {
-                        onReasoningToggle()
-                    }
-                }, onLongClick = onLongClick)
-                .padding(start = 14.dp, end = 14.dp,
-                    top = if (part == MessagePart.FOOTER) 10.dp else 12.dp,
-                    bottom = if (part == MessagePart.HEADER) 8.dp else 12.dp),
-            verticalArrangement = Arrangement.spacedBy(if (assistant) 10.dp else 6.dp)
+                .border(if (streaming && assistant) 1.dp else 0.8.dp, borderColor, shape)
+                .combinedClickable(
+                    onClick = {
+                        if (!assistant && showReasoning && message.reasoning.isNotBlank()) {
+                            onReasoningToggle()
+                        }
+                    },
+                    onLongClick = onLongClick
+                )
+                .padding(
+                    start = 14.dp,
+                    end = 14.dp,
+                    top = if (part == MessagePart.FOOTER) 9.dp else 11.dp,
+                    bottom = if (part == MessagePart.HEADER) 9.dp else 12.dp
+                ),
+            verticalArrangement = Arrangement.spacedBy(if (assistant) 8.dp else 6.dp)
         ) {
             if (assistant && part != MessagePart.FOOTER) {
                 Row(
@@ -151,37 +224,87 @@ internal fun MessageBubble(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
-                    Icon(
-                        Icons.Default.AutoAwesome,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.size(16.dp)
-                    )
+                    Box(
+                        modifier = Modifier
+                            .size(22.dp)
+                            .clip(CircleShape)
+                            .background(colors.primaryContainer),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        if (streaming) {
+                            CircularProgressIndicator(Modifier.size(12.dp), strokeWidth = 1.8.dp)
+                        } else {
+                            Icon(
+                                Icons.Default.AutoAwesome,
+                                contentDescription = null,
+                                tint = colors.primary,
+                                modifier = Modifier.size(13.dp)
+                            )
+                        }
+                    }
                     Text(
                         text = assistantName.ifBlank { tr("助手") },
                         modifier = Modifier.weight(1f),
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.primary,
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        color = colors.primary,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
+                    val timeLabel = if (streaming) tr("生成中") else timestamp
                     Text(
-                        text = timestamp,
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                        text = timeLabel,
+                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+                        fontWeight = if (streaming) FontWeight.SemiBold else FontWeight.Normal,
+                        color = if (streaming) colors.primary else contentColor.copy(alpha = 0.72f),
+                        modifier = Modifier
+                            .clip(CircleShape)
+                            .background(
+                                if (streaming) colors.primaryContainer.copy(alpha = 0.9f)
+                                else WraiveTokens.background.copy(alpha = 0.24f)
+                            )
+                            .padding(horizontal = 6.dp, vertical = 2.dp)
                     )
                 }
             } else if (!assistant) {
-                Text(
-                    text = tr(if (mine) "你" else "助手"),
-                    style = MaterialTheme.typography.labelSmall,
-                    color = if (mine) contentColor else MaterialTheme.colorScheme.primary
-                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Text(
+                        text = tr(if (mine) "你" else "助手"),
+                        modifier = Modifier.weight(1f),
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        color = colors.primary
+                    )
+                    Text(
+                        text = timestamp,
+                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+                        color = contentColor.copy(alpha = 0.72f),
+                        modifier = Modifier
+                            .clip(CircleShape)
+                            .background(WraiveTokens.background.copy(alpha = 0.24f))
+                            .padding(horizontal = 6.dp, vertical = 2.dp)
+                    )
+                }
             }
+
             if (assistant && part != MessagePart.FOOTER && showReasoning && message.reasoning.isNotBlank()) {
-                ReasoningButton(
-                    thinking = message.status == MessageStatus.STREAMING && message.content.isBlank(),
+                val isThinkingNow = streaming && message.content.isBlank()
+                val reasoningBadge = remember(message.reasoning.length, thinkingSeconds, isThinkingNow) {
+                    val chars = formatCharCount(message.reasoning)
+                    if (!isThinkingNow && thinkingSeconds != null && thinkingSeconds >= 0.2) {
+                        String.format(Locale.US, "%.1fs · %s", thinkingSeconds, chars)
+                    } else {
+                        chars
+                    }
+                }
+                ReasoningHeaderPill(
+                    thinking = isThinkingNow,
                     expanded = reasoningExpanded,
+                    metaBadge = reasoningBadge,
                     onToggle = onReasoningToggle
                 )
             } else if (!assistant && showReasoning && message.reasoning.isNotBlank()) {
@@ -200,30 +323,31 @@ internal fun MessageBubble(
                     }
                 }
             }
+
+            val citations = message.providerContent?.citations.orEmpty()
+            if (assistant && part != MessagePart.HEADER && citations.isNotEmpty()) {
+                SearchSourcesCard(
+                    count = citations.size,
+                    onClick = {
+                        if (onOpenSources != null) onOpenSources(citations) else localShowSources = true
+                    }
+                )
+            }
+
             if (part != MessagePart.HEADER && message.content.isNotBlank()) {
                 SelectionContainer {
                     if (markdownEnabled) {
                         MarkdownMessageText(message.content, contentColor)
                     } else {
-                        Text(message.content, color = contentColor, style = MaterialTheme.typography.bodyMedium)
+                        Text(
+                            text = message.content,
+                            color = contentColor,
+                            style = MaterialTheme.typography.bodyMedium.copy(lineHeight = 19.sp)
+                        )
                     }
                 }
             }
-            val citations = message.providerContent?.citations.orEmpty()
-            if (part != MessagePart.HEADER && citations.isNotEmpty()) {
-                Text(
-                    text = buildAnnotatedString {
-                        citations.forEachIndexed { index, citation ->
-                            if (index > 0) append("\n")
-                            withLink(LinkAnnotation.Url(
-                                citation.url,
-                                TextLinkStyles(SpanStyle(color = MaterialTheme.colorScheme.primary))
-                            )) { append("${index + 1}. ${citation.title}") }
-                        }
-                    },
-                    style = MaterialTheme.typography.bodySmall
-                )
-            }
+
             message.attachments.takeIf { part != MessagePart.HEADER }.orEmpty().forEach { attachment ->
                 if (attachment.kind == AttachmentKind.IMAGE) {
                     AsyncImage(
@@ -245,37 +369,100 @@ internal fun MessageBubble(
                         )
                     }
                 } else {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(5.dp),
+                        modifier = Modifier
+                            .clip(CircleShape)
+                            .background(WraiveTokens.background.copy(alpha = 0.26f))
+                            .padding(horizontal = 8.dp, vertical = 3.dp)
+                    ) {
+                        Icon(
+                            Icons.Default.AttachFile,
+                            contentDescription = null,
+                            modifier = Modifier.size(11.dp),
+                            tint = colors.primary
+                        )
+                        Text(
+                            text = tr("附件 · ${attachment.name}"),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = colors.primary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+            }
+
+            if (assistant && part != MessagePart.HEADER) {
+                AssistantMessageStatus(message, showReasoning, onRetry)
+                if (tokenMeta.isNotEmpty() || contextMeta.isNotEmpty()) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(5.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        if (tokenMeta.isNotEmpty()) {
+                            Text(
+                                text = tokenMeta,
+                                style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+                                color = contentColor.copy(alpha = 0.72f),
+                                maxLines = 1,
+                                modifier = Modifier
+                                    .clip(CircleShape)
+                                    .background(WraiveTokens.background.copy(alpha = 0.22f))
+                                    .padding(horizontal = 7.dp, vertical = 2.dp)
+                            )
+                        }
+                        if (contextMeta.isNotEmpty()) {
+                            Text(
+                                text = tr(contextMeta),
+                                style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+                                color = colors.tertiary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier
+                                    .clip(CircleShape)
+                                    .background(colors.tertiaryContainer.copy(alpha = 0.65f))
+                                    .padding(horizontal = 7.dp, vertical = 2.dp)
+                            )
+                        }
+                    }
+                }
+            } else if (!assistant && message.status != MessageStatus.COMPLETE) {
+                val status = when (message.status) {
+                    MessageStatus.STREAMING -> "生成中"
+                    MessageStatus.FAILED -> "失败"
+                    MessageStatus.CANCELLED -> "已停止"
+                    MessageStatus.COMPLETE -> ""
+                }
+                if (status.isNotEmpty()) {
                     Text(
-                        text = tr("附件 · ${attachment.name}"),
+                        text = tr(status),
                         style = MaterialTheme.typography.labelSmall,
-                        color = contentColor.copy(alpha = 0.72f)
+                        color = contentColor.copy(alpha = 0.68f)
                     )
                 }
             }
-            if (assistant && part != MessagePart.HEADER) {
-                AssistantMessageStatus(message, showReasoning, onRetry)
-            } else if (!assistant) {
-                val status = when (message.status) {
-                    MessageStatus.STREAMING -> " · 生成中"
-                    MessageStatus.FAILED -> " · 失败"
-                    MessageStatus.CANCELLED -> " · 已停止"
-                    MessageStatus.COMPLETE -> ""
-                }
-                Text(
-                    text = timestamp + tr(status),
-                    style = MaterialTheme.typography.labelSmall,
-                    color = contentColor.copy(alpha = 0.58f)
-                )
-            }
+
             message.error?.takeIf { part != MessagePart.HEADER }?.let {
                 Text(
                     text = it,
                     style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.error
+                    color = colors.error
                 )
             }
         }
     }
+
+    if (localShowSources) {
+        SearchSourcesDialog(
+            visible = true,
+            citations = message.providerContent?.citations.orEmpty(),
+            onDismiss = { localShowSources = false }
+        )
+    }
+
     previewImage?.let { attachment ->
         var scale by remember(attachment.uri) { mutableStateOf(1f) }
         var offset by remember(attachment.uri) { mutableStateOf(Offset.Zero) }
@@ -287,12 +474,12 @@ internal fun MessageBubble(
             onDismissRequest = { previewImage = null },
             properties = DialogProperties(usePlatformDefaultWidth = false)
         ) {
-            androidx.compose.foundation.layout.Box(
+            Box(
                 Modifier
                     .fillMaxSize()
                     .background(MaterialTheme.colorScheme.background)
                     .clickable { previewImage = null },
-                contentAlignment = androidx.compose.ui.Alignment.Center
+                contentAlignment = Alignment.Center
             ) {
                 AsyncImage(
                     model = attachment.uri,
@@ -315,46 +502,77 @@ internal fun MessageBubble(
 }
 
 @Composable
-private fun ReasoningButton(
+private fun ReasoningHeaderPill(
     thinking: Boolean,
     expanded: Boolean,
+    metaBadge: String,
     onToggle: () -> Unit
 ) {
+    val colors = MaterialTheme.colorScheme
     val expansionState = tr(if (expanded) "已展开" else "已收起")
-    FilledTonalButton(
+    Card(
         onClick = onToggle,
-        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
-            .semantics { stateDescription = expansionState },
-        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
-        colors = ButtonDefaults.filledTonalButtonColors(
-            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-            contentColor = MaterialTheme.colorScheme.onSurface
-        )
+        shape = CircleShape,
+        border = BorderStroke(0.75.dp, colors.tertiary.copy(alpha = 0.28f)),
+        colors = CardDefaults.cardColors(
+            containerColor = colors.tertiaryContainer.copy(alpha = 0.88f),
+            contentColor = colors.onTertiaryContainer
+        ),
+        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = 48.dp)
+            .semantics { stateDescription = expansionState }
     ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
         ) {
-            if (thinking) {
-                CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
-            } else {
-                Icon(
-                    Icons.Default.Psychology,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.size(18.dp)
-                )
+            Box(
+                modifier = Modifier
+                    .size(22.dp)
+                    .clip(CircleShape)
+                    .background(colors.tertiary.copy(alpha = 0.20f)),
+                contentAlignment = Alignment.Center
+            ) {
+                if (thinking) {
+                    CircularProgressIndicator(modifier = Modifier.size(12.dp), strokeWidth = 1.8.dp)
+                } else {
+                    Icon(
+                        Icons.Default.Psychology,
+                        contentDescription = null,
+                        tint = colors.tertiary,
+                        modifier = Modifier.size(14.dp)
+                    )
+                }
             }
             Text(
                 text = tr(if (thinking) "思考中" else "思考过程"),
                 modifier = Modifier.weight(1f),
-                style = MaterialTheme.typography.labelSmall
+                style = MaterialTheme.typography.labelMedium,
+                fontWeight = FontWeight.SemiBold,
+                color = colors.onTertiaryContainer,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
             )
+            if (metaBadge.isNotBlank()) {
+                Text(
+                    text = metaBadge,
+                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.5.sp),
+                    color = colors.onTertiaryContainer.copy(alpha = 0.85f),
+                    maxLines = 1,
+                    modifier = Modifier
+                        .clip(CircleShape)
+                        .background(WraiveTokens.background.copy(alpha = 0.26f))
+                        .padding(horizontal = 6.dp, vertical = 2.dp)
+                )
+            }
             Icon(
                 if (expanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
                 contentDescription = null,
-                modifier = Modifier.size(18.dp)
+                tint = colors.tertiary,
+                modifier = Modifier.size(16.dp)
             )
         }
     }
@@ -367,7 +585,7 @@ private fun AssistantMessageStatus(
     onRetry: (() -> Unit)? = null
 ) {
     val streaming = message.status == MessageStatus.STREAMING
-    // The reasoning button already communicates progress while thinking.
+    // The reasoning header already communicates progress while thinking.
     if (message.status == MessageStatus.COMPLETE ||
         (streaming && showReasoning && message.reasoning.isNotBlank() && message.content.isBlank())
     ) return
@@ -381,34 +599,53 @@ private fun AssistantMessageStatus(
         MessageStatus.CANCELLED -> "已停止"
         MessageStatus.COMPLETE -> return
     }
-    val color = if (message.status == MessageStatus.FAILED) {
-        MaterialTheme.colorScheme.error
-    } else {
-        MaterialTheme.colorScheme.onSurfaceVariant
+    val tint = when (message.status) {
+        MessageStatus.FAILED -> MaterialTheme.colorScheme.error
+        MessageStatus.CANCELLED -> WraiveTokens.warning
+        else -> MaterialTheme.colorScheme.primary
+    }
+    val pillBg = when (message.status) {
+        MessageStatus.FAILED -> WraiveTokens.dangerContainer
+        MessageStatus.CANCELLED -> WraiveTokens.warningContainer
+        else -> MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.72f)
     }
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            modifier = Modifier
+                .clip(CircleShape)
+                .background(pillBg)
+                .padding(horizontal = 9.dp, vertical = 4.dp)
         ) {
             if (streaming) {
-                CircularProgressIndicator(modifier = Modifier.size(14.dp), strokeWidth = 2.dp)
+                CircularProgressIndicator(modifier = Modifier.size(12.dp), strokeWidth = 1.8.dp)
             } else {
                 Icon(
                     if (message.status == MessageStatus.FAILED) Icons.Default.ErrorOutline
-                        else Icons.Default.StopCircle,
+                    else Icons.Default.StopCircle,
                     contentDescription = null,
-                    modifier = Modifier.size(14.dp),
-                    tint = color
+                    modifier = Modifier.size(13.dp),
+                    tint = tint
                 )
             }
-            Text(text = tr(label), style = MaterialTheme.typography.labelSmall, color = color)
+            Text(
+                text = tr(label),
+                style = MaterialTheme.typography.labelSmall,
+                fontWeight = FontWeight.Medium,
+                color = tint
+            )
         }
         if (onRetry != null && (message.status == MessageStatus.FAILED || message.status == MessageStatus.CANCELLED)) {
             FilledTonalButton(
                 onClick = onRetry,
                 modifier = Modifier.fillMaxWidth().heightIn(min = 44.dp),
                 contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                colors = ButtonDefaults.filledTonalButtonColors(
+                    containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                    contentColor = MaterialTheme.colorScheme.onSurface,
+                    iconColor = MaterialTheme.colorScheme.primary
+                ),
                 icon = {
                     Icon(
                         Icons.Default.Refresh,
@@ -419,38 +656,6 @@ private fun AssistantMessageStatus(
                 label = {
                     Text(tr("重新生成"), style = MaterialTheme.typography.labelSmall)
                 }
-            )
-        }
-    }
-}
-
-@Composable
-private fun ToolMessage(message: ChatMessage, modifier: Modifier) {
-    val call = message.toolCalls.firstOrNull()
-    Row(
-        modifier = modifier.fillMaxWidth().padding(horizontal = 12.dp),
-        horizontalArrangement = Arrangement.Center
-    ) {
-        Column(
-            modifier = Modifier
-                .widthIn(max = 220.dp)
-                .clip(RoundedCornerShape(8.dp))
-                .background(MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.68f))
-                .padding(horizontal = 9.dp, vertical = 4.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(4.dp)
-        ) {
-            Text(
-                text = call?.name?.ifBlank { tr("工具") } ?: tr("工具"),
-                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.86f),
-                style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp, lineHeight = 13.sp),
-                textAlign = TextAlign.Center
-            )
-            Text(
-                text = message.content.take(800),
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                style = MaterialTheme.typography.bodySmall,
-                maxLines = 8
             )
         }
     }
