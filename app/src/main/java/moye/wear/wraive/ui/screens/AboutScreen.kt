@@ -79,7 +79,7 @@ fun AboutScreen() {
         surfaceItem(key = "credits-section") { WearSectionHeader("参考与致谢") }
         surfaceItem(key = "cnwearoverlay") {
             WearActionButton(
-                "CN Wear Overlay 1.2.2 · Star_ZER0",
+                "CN Wear Overlay 1.3.0 · Star_ZER0",
                 { showLicense = true },
                 icon = Icons.Default.Code,
                 secondary = "Apache-2.0 WITH LLVM-exception"

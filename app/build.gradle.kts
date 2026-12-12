@@ -1,12 +1,16 @@
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.compose)
-    id("cc.star0.wear.lib.cnwearoverlay") version "1.2.2"
+    id("cc.star0.wear.lib.cnwearoverlay") version "1.3.0"
 }
 
 android {
     namespace = "moye.wear.wraive"
-    compileSdk = 37
+    compileSdk {
+        version = release(37) {
+            minorApiLevel = 1
+        }
+    }
 
     defaultConfig {
         applicationId = "moye.wear.wraive"
