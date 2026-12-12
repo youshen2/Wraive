@@ -1,13 +1,12 @@
 <resources>
     <string-array name="changelog_entries">
-        <item>将首页菜单移至顶部三键快捷栏，与新对话、全局搜索并列，释放首页底部空间</item>
-        <item>新增聊天左滑会话面板，支持上下文容量仪表、Token 构成明细、摘要查看与手动压缩上下文</item>
-        <item>新增对话与输入页的深度思考、联网搜索、长期记忆一键切换按钮组</item>
-        <item>全新升级聊天流式体验，支持实时阶段提示、思考计时字数、工具执行时间线与联网来源卡片</item>
-        <item>全面优化 Wear Material 3 Expressive 视觉风格与组件动效，聊天流保持无鱼眼平整阅读</item>
-        <item>新增全屏阅读器，支持字号切换，可全屏查看长回复、完整思考过程、代码块与会话摘要</item>
-        <item>优化消息操作页与首页生成中状态卡片，支持回复 Token 用量与缓存命中率展示</item>
-        <item>适配小米 Watch 6 与小米 Watch 5 OS4 系统动态配色权限变更，避免启动异常</item>
-        <item>升级 Kotlin、Wear Compose、CN Wear Overlay 1.3.0 与网络等核心依赖库</item>
+        <item>移动了首页菜单到顶部三键快捷栏</item>
+        <item>增加了聊天左滑会话面板，支持上下文容量仪表、Token 构成明细、摘要查看与手动压缩上下文</item>
+        <item>增加了对话与输入页的深度思考、联网搜索、长期记忆一键切换按钮组</item>
+        <item>增加了全屏阅读器，支持字号切换，可全屏查看长回复、完整思考过程、代码块与会话摘要</item>
+        <item>增加了实时阶段提示、思考计时字数、工具执行时间线与联网来源卡片</item>
+        <item>优化了视觉风格与组件动效</item>
+        <item>优化了消息操作页与首页生成中状态卡片，支持回复 Token 用量与缓存命中率展示</item>
+        <item>修复了小米 Watch 6 与小米 Watch 5 OS4的崩溃问题</item>
     </string-array>
 </resources>
