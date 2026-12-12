@@ -18,8 +18,70 @@ import androidx.wear.compose.material3.MotionScheme
 import androidx.wear.compose.material3.Typography
 import androidx.wear.compose.material3.dynamicColorScheme
 import moye.wear.wraive.ui.LocalUiLocaleTag
+import java.util.Locale
+import kotlin.math.round
 
 val LocalScreenRound = staticCompositionLocalOf { true }
+
+object WraiveTokens {
+    val background = Color(0xFF000000)
+    val surfaceLow = Color(0xFF1A181F)
+    val surface = Color(0xFF221F28)
+    val surfaceHigh = Color(0xFF2E2A35)
+
+    // Semantic tokens for live streaming status, tools, citations, and context gauges.
+    val success = Color(0xFF7CE8A8)
+    val successContainer = Color(0xFF133622)
+    val onSuccessContainer = Color(0xFFD5FCE4)
+    val warning = Color(0xFFFFCF70)
+    val warningContainer = Color(0xFF3F2D0D)
+    val onWarningContainer = Color(0xFFFFEBC2)
+    val danger = Color(0xFFFFB4AB)
+    val dangerContainer = Color(0xFF5C1918)
+    val onDangerContainer = Color(0xFFFFDAD6)
+}
+
+@Composable
+fun statusAccentColor(status: String): Color = when (status) {
+    "succeeded", "completed", "ok" -> WraiveTokens.success
+    "running", "active", "streaming" -> MaterialTheme.colorScheme.primary
+    "warning", "cancelled", "interrupted", "compacting", "pending" -> WraiveTokens.warning
+    "failed", "error" -> MaterialTheme.colorScheme.error
+    else -> MaterialTheme.colorScheme.onSurfaceVariant
+}
+
+@Composable
+fun statusContainerColor(status: String): Color = when (status) {
+    "succeeded", "completed", "ok" -> WraiveTokens.successContainer
+    "running", "active", "streaming" -> MaterialTheme.colorScheme.primaryContainer
+    "warning", "cancelled", "interrupted", "compacting", "pending" -> WraiveTokens.warningContainer
+    "failed", "error" -> MaterialTheme.colorScheme.errorContainer
+    else -> MaterialTheme.colorScheme.surfaceContainer
+}
+
+fun formatTokenCount(count: Long): String = when {
+    count >= 1_000_000L -> String.format(Locale.US, "%.1fM", count / 1_000_000.0)
+    count >= 10_000L -> String.format(Locale.US, "%.1fK", count / 1_000.0)
+    count >= 1_000L -> String.format(Locale.US, "%.2fK", count / 1_000.0)
+    else -> count.toString()
+}
+
+fun formatCacheHitPercent(cached: Int, input: Int): Int? {
+    if (cached <= 0 || input <= 0) return null
+    return round(cached.toDouble() * 100.0 / input.toDouble()).toInt().coerceIn(0, 100)
+}
+
+fun formatCacheHitSuffix(cached: Int, input: Int): String =
+    formatCacheHitPercent(cached, input)?.let { " · ⚡$it%" } ?: ""
+
+fun countNonWhitespaceChars(text: String): Long = text.count { !it.isWhitespace() }.toLong()
+
+fun formatCharCount(count: Long): String = when {
+    count >= 10_000L -> String.format(Locale.US, "%.1f 万字", count / 10_000.0)
+    else -> "$count 字"
+}
+
+fun formatCharCount(text: String): String = formatCharCount(countNonWhitespaceChars(text))
 
 private val NoOpHapticFeedback = object : HapticFeedback {
     override fun performHapticFeedback(hapticFeedbackType: HapticFeedbackType) = Unit

@@ -31,6 +31,7 @@ fun WearCheckboxButton(
         checked = checked,
         onCheckedChange = onCheckedChange,
         modifier = Modifier
+            .then(LocalButtonPaddingModifier.current)
             .fillMaxWidth()
             .heightIn(min = 52.dp)
             .then(LocalItemTransformModifier.current),
@@ -69,6 +70,7 @@ fun WearSelectionButton(
         onSelect = onClick,
         enabled = enabled,
         modifier = Modifier
+            .then(LocalButtonPaddingModifier.current)
             .fillMaxWidth()
             .heightIn(min = 52.dp)
             .then(LocalItemTransformModifier.current),

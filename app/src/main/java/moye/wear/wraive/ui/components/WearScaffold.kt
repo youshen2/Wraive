@@ -6,8 +6,10 @@ import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -19,6 +21,7 @@ import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalConfiguration
@@ -32,13 +35,17 @@ import androidx.wear.compose.foundation.lazy.TransformingLazyColumnState
 import androidx.wear.compose.foundation.lazy.rememberTransformingLazyColumnState
 import androidx.wear.compose.material3.Button
 import androidx.wear.compose.material3.ButtonDefaults
+import androidx.wear.compose.material3.Card
 import androidx.wear.compose.material3.CardDefaults
+import androidx.wear.compose.material3.CircularProgressIndicator
 import androidx.wear.compose.material3.EdgeButton
 import androidx.wear.compose.material3.EdgeButtonSize
 import androidx.wear.compose.material3.FilledTonalButton
 import androidx.wear.compose.material3.Icon
 import androidx.wear.compose.material3.LinearProgressIndicator
+import androidx.wear.compose.material3.LinearProgressIndicatorDefaults
 import androidx.wear.compose.material3.ListHeader
+import androidx.wear.compose.material3.ListHeaderDefaults
 import androidx.wear.compose.material3.ListSubHeader
 import androidx.wear.compose.material3.MaterialTheme
 import androidx.wear.compose.material3.ProgressIndicatorDefaults
@@ -51,11 +58,16 @@ import androidx.wear.compose.material3.TitleCard
 import androidx.wear.compose.material3.lazy.TransformationSpec
 import androidx.wear.compose.material3.lazy.rememberTransformationSpec
 import androidx.wear.compose.material3.lazy.transformedHeight
+import moye.wear.wraive.ui.theme.statusAccentColor
+import moye.wear.wraive.ui.theme.statusContainerColor
 import moye.wear.wraive.ui.tr
 
 val LocalWearBackAction = staticCompositionLocalOf<(() -> Unit)?> { null }
 val LocalSurfaceTransformation = compositionLocalOf<SurfaceTransformation?> { null }
 val LocalItemTransformModifier = compositionLocalOf<Modifier> { Modifier }
+val LocalHeaderPaddingModifier = compositionLocalOf<Modifier> { Modifier }
+val LocalButtonPaddingModifier = compositionLocalOf<Modifier> { Modifier }
+val LocalCardPaddingModifier = compositionLocalOf<Modifier> { Modifier }
 
 @Composable
 fun WearBackButton(onBack: () -> Unit) {
@@ -93,7 +105,16 @@ class WearFisheyeScope internal constructor(
             }
             CompositionLocalProvider(
                 LocalSurfaceTransformation provides transformation,
-                LocalItemTransformModifier provides heightModifier
+                LocalItemTransformModifier provides heightModifier,
+                LocalHeaderPaddingModifier provides Modifier.minimumVerticalContentPadding(
+                    ListHeaderDefaults.minimumTopListContentPadding
+                ),
+                LocalButtonPaddingModifier provides Modifier.minimumVerticalContentPadding(
+                    ButtonDefaults.minimumVerticalListContentPadding
+                ),
+                LocalCardPaddingModifier provides Modifier.minimumVerticalContentPadding(
+                    CardDefaults.minimumVerticalListContentPadding
+                )
             ) {
                 content()
             }
@@ -179,6 +200,8 @@ fun WearListScreen(
     title: String,
     modifier: Modifier = Modifier,
     edgeButton: (@Composable BoxScope.() -> Unit)? = null,
+    showBackButton: Boolean = true,
+    headerContent: (@Composable () -> Unit)? = null,
     scrollState: TransformingLazyColumnState = rememberTransformingLazyColumnState(),
     content: WearFisheyeScope.() -> Unit
 ) {
@@ -186,31 +209,37 @@ fun WearListScreen(
     val isRound = LocalConfiguration.current.isScreenRound
     val onBack = LocalWearBackAction.current
     val resolvedEdgeButton: (@Composable BoxScope.() -> Unit)? = edgeButton
-        ?: onBack?.let { { WearBackButton(it) } }
+        ?: if (showBackButton) onBack?.let { { WearBackButton(it) } } else null
     val listContent: @Composable BoxScope.(PaddingValues) -> Unit = { contentPadding ->
         TransformingLazyColumn(
             modifier = Modifier.fillMaxSize(),
             state = scrollState,
+            rotaryScrollableBehavior = rememberChatRotaryScrollableBehavior(scrollState),
             contentPadding = contentPadding,
             horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(6.dp)
+            verticalArrangement = Arrangement.spacedBy(5.dp)
         ) {
             with(WearFisheyeScope(this, transformationSpec, isRound)) {
                 surfaceItem(key = "screen-title", contentType = "header") {
                     ListHeader(
                         modifier = Modifier
+                            .then(LocalHeaderPaddingModifier.current)
                             .fillMaxWidth()
                             .then(LocalItemTransformModifier.current),
                         transformation = LocalSurfaceTransformation.current
                     ) {
-                        Text(
-                            text = tr(title),
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.primary,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
+                        if (headerContent != null) {
+                            headerContent()
+                        } else {
+                            Text(
+                                text = tr(title),
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.primary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
                     }
                 }
                 content()
@@ -248,6 +277,7 @@ fun WearActionButton(
 ) {
     val transformation = LocalSurfaceTransformation.current
     val mergedModifier = modifier
+        .then(LocalButtonPaddingModifier.current)
         .fillMaxWidth()
         .heightIn(min = 52.dp)
         .then(LocalItemTransformModifier.current)
@@ -333,6 +363,7 @@ fun WearSwitchButton(
         onCheckedChange = onCheckedChange,
         enabled = enabled,
         modifier = modifier
+            .then(LocalButtonPaddingModifier.current)
             .fillMaxWidth()
             .heightIn(min = 52.dp)
             .then(LocalItemTransformModifier.current),
@@ -368,6 +399,7 @@ fun WearSectionHeader(
 ) {
     ListSubHeader(
         modifier = Modifier
+            .then(LocalHeaderPaddingModifier.current)
             .fillMaxWidth()
             .then(LocalItemTransformModifier.current),
         transformation = LocalSurfaceTransformation.current,
@@ -410,6 +442,7 @@ fun WearInfoCard(
             )
         },
         modifier = modifier
+            .then(LocalCardPaddingModifier.current)
             .fillMaxWidth()
             .then(LocalItemTransformModifier.current),
         transformation = LocalSurfaceTransformation.current,
@@ -424,6 +457,193 @@ fun WearInfoCard(
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
+    }
+}
+
+@Composable
+fun WearEmptyCard(
+    title: String,
+    description: String,
+    icon: ImageVector? = null,
+    modifier: Modifier = Modifier
+) {
+    TitleCard(
+        onClick = {},
+        enabled = false,
+        title = {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                if (icon != null) {
+                    Icon(
+                        imageVector = icon,
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp),
+                        tint = MaterialTheme.colorScheme.primary
+                    )
+                }
+                Text(
+                    text = tr(title),
+                    style = MaterialTheme.typography.titleSmall,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        },
+        modifier = modifier
+            .then(LocalCardPaddingModifier.current)
+            .fillMaxWidth()
+            .then(LocalItemTransformModifier.current),
+        transformation = LocalSurfaceTransformation.current,
+        colors = CardDefaults.cardColors(
+            containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+            titleColor = MaterialTheme.colorScheme.onSurface,
+            contentColor = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+    ) {
+        if (description.isNotBlank()) {
+            Text(
+                text = tr(description),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+    }
+}
+
+@Composable
+fun WearStatusCard(
+    title: String,
+    statusKey: String,
+    statusLabel: String,
+    detail: String = "",
+    subtitle: String = "",
+    icon: ImageVector? = null,
+    onClick: (() -> Unit)? = null,
+    onLongClick: (() -> Unit)? = null,
+    modifier: Modifier = Modifier
+) {
+    val tint = statusAccentColor(statusKey)
+    val container = statusContainerColor(statusKey)
+    val running = statusKey == "running" || statusKey == "streaming"
+    TitleCard(
+        onClick = { onClick?.invoke() },
+        onLongClick = onLongClick,
+        enabled = onClick != null,
+        modifier = modifier
+            .then(LocalCardPaddingModifier.current)
+            .fillMaxWidth()
+            .then(LocalItemTransformModifier.current),
+        transformation = LocalSurfaceTransformation.current,
+        colors = CardDefaults.cardColors(
+            containerColor = container,
+            titleColor = MaterialTheme.colorScheme.onSurface,
+            timeColor = tint,
+            subtitleColor = tint,
+            contentColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.85f)
+        ),
+        time = {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                if (running) {
+                    CircularProgressIndicator(Modifier.size(12.dp), strokeWidth = 2.dp)
+                }
+                if (statusLabel.isNotBlank()) {
+                    Text(tr(statusLabel), maxLines = 1)
+                }
+            }
+        },
+        title = {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(5.dp)
+            ) {
+                if (icon != null && !running) {
+                    Icon(icon, contentDescription = null, modifier = Modifier.size(16.dp), tint = tint)
+                }
+                Text(title, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            }
+        },
+        subtitle = subtitle.takeIf(String::isNotBlank)?.let { value ->
+            { Text(tr(value), maxLines = 1, overflow = TextOverflow.Ellipsis) }
+        },
+        content = detail.takeIf(String::isNotBlank)?.let { value ->
+            { Text(tr(value), style = MaterialTheme.typography.bodySmall, maxLines = 2, overflow = TextOverflow.Ellipsis) }
+        }
+    )
+}
+
+@Composable
+fun WearMetricCard(
+    title: String,
+    value: String,
+    detail: String = "",
+    progress: Float? = null,
+    accent: Color = MaterialTheme.colorScheme.primary,
+    onClick: (() -> Unit)? = null,
+    modifier: Modifier = Modifier
+) {
+    Card(
+        onClick = { onClick?.invoke() },
+        enabled = onClick != null,
+        modifier = modifier
+            .then(LocalCardPaddingModifier.current)
+            .fillMaxWidth()
+            .then(LocalItemTransformModifier.current),
+        transformation = LocalSurfaceTransformation.current,
+        colors = CardDefaults.cardColors(
+            containerColor = MaterialTheme.colorScheme.surfaceContainer,
+            contentColor = MaterialTheme.colorScheme.onSurface
+        )
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Text(
+                text = tr(title),
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f)
+            )
+            if (value.isNotBlank()) {
+                Text(
+                    text = value,
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = accent,
+                    maxLines = 1
+                )
+            }
+        }
+        progress?.let { ratio ->
+            Spacer(Modifier.height(6.dp))
+            LinearProgressIndicator(
+                progress = { ratio.coerceIn(0f, 1f) },
+                modifier = Modifier.fillMaxWidth(),
+                strokeWidth = LinearProgressIndicatorDefaults.StrokeWidthSmall,
+                colors = ProgressIndicatorDefaults.colors(
+                    indicatorColor = accent,
+                    trackColor = MaterialTheme.colorScheme.surfaceContainerHigh
+                )
+            )
+        }
+        if (detail.isNotBlank()) {
+            Spacer(Modifier.height(5.dp))
+            Text(
+                text = tr(detail),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 3,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
     }
 }
 
@@ -465,6 +685,7 @@ fun WearSliderCard(
             }
         },
         modifier = modifier
+            .then(LocalCardPaddingModifier.current)
             .fillMaxWidth()
             .then(LocalItemTransformModifier.current),
         transformation = LocalSurfaceTransformation.current,
@@ -536,6 +757,7 @@ fun WearBudgetProgressCard(
             }
         },
         modifier = modifier
+            .then(LocalCardPaddingModifier.current)
             .fillMaxWidth()
             .then(LocalItemTransformModifier.current),
         transformation = LocalSurfaceTransformation.current,

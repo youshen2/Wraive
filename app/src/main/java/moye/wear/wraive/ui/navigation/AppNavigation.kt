@@ -6,7 +6,6 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.widget.Toast
-import androidx.activity.compose.BackHandler
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
@@ -21,13 +20,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
 import androidx.core.content.FileProvider
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import androidx.wear.compose.navigation.SwipeDismissableNavHost
 import androidx.wear.compose.navigation.composable
 import androidx.wear.compose.navigation.rememberSwipeDismissableNavController
 import kotlinx.coroutines.launch
 import moye.wear.wraive.AppGraph
 import moye.wear.wraive.audio.SpeechController
-import moye.wear.wraive.compat.DeviceCompatibility
 import moye.wear.wraive.model.AssistantProfile
 import moye.wear.wraive.model.AttachmentKind
 import moye.wear.wraive.model.ChatMessage
@@ -70,14 +67,6 @@ import java.io.File
 @Composable
 fun AppNavigation(graph: AppGraph) {
     val navController = rememberSwipeDismissableNavController()
-    val backStackEntry by navController.currentBackStackEntryFlow.collectAsState(
-        initial = navController.currentBackStackEntry
-    )
-    val canGoBack = remember(backStackEntry) { navController.previousBackStackEntry != null }
-    // Wear Navigation's API 36+ back handler is disabled along with swipe-to-dismiss.
-    BackHandler(enabled = canGoBack && !DeviceCompatibility.supportsSwipeToDismiss) {
-        navController.popBackStack()
-    }
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
 
@@ -158,10 +147,9 @@ fun AppNavigation(graph: AppGraph) {
     }
 
     CompositionLocalProvider(LocalWearBackAction provides { navController.popBackStack() }) {
-        SwipeDismissableNavHost(
+        WatchNavHost(
             navController = navController,
-            startDestination = Routes.HOME,
-            userSwipeEnabled = DeviceCompatibility.supportsSwipeToDismiss
+            startDestination = Routes.HOME
         ) {
             composable(Routes.HOME) {
                 val conversations by graph.repository.conversations.collectAsStateWithLifecycle()
