@@ -177,6 +177,7 @@ private val englishStrings = mapOf(
     "语音服务" to "Speech service",
     "动态配色" to "Dynamic color",
     "跟随手表系统主题" to "Follow the watch system theme",
+    "当前系统不支持动态配色" to "Unavailable on this watch system",
     "选择自定义字体" to "Choose custom font",
     "更换自定义字体" to "Change custom font",
     "支持 TTF / OTF" to "Supports TTF / OTF",

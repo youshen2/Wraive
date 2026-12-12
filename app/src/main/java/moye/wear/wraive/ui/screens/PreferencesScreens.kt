@@ -29,6 +29,7 @@ import moye.wear.wraive.ui.components.WearSectionHeader
 import moye.wear.wraive.ui.components.WearSelectionField
 import moye.wear.wraive.ui.components.WearSwitchButton
 import moye.wear.wraive.ui.components.rememberWearFilePicker
+import moye.wear.wraive.ui.theme.safeDynamicColorScheme
 import moye.wear.wraive.ui.tr
 import java.io.File
 
@@ -55,10 +56,12 @@ fun AppearanceScreen(
     WearListScreen("外观与行为") {
         surfaceItem(key = "section-display") { WearSectionHeader("显示") }
         surfaceItem(key = "dynamic-color") {
+            val dynamicColorAvailable = remember(context) { safeDynamicColorScheme(context) != null }
             WearSwitchButton(
                 label = "动态配色",
-                secondary = "跟随手表系统主题",
-                checked = preferences.dynamicColor,
+                secondary = if (dynamicColorAvailable) "跟随手表系统主题" else "当前系统不支持动态配色",
+                checked = preferences.dynamicColor && dynamicColorAvailable,
+                enabled = dynamicColorAvailable,
                 onCheckedChange = { checked -> onUpdate { it.copy(dynamicColor = checked) } }
             )
         }

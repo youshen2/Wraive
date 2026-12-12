@@ -1,5 +1,6 @@
 package moye.wear.wraive.ui.theme
 
+import android.content.Context
 import android.graphics.Typeface
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -118,6 +119,12 @@ private val fallbackScheme = ColorScheme(
     surfaceContainerHigh = Color(0xFF2E2A35)
 )
 
+internal fun safeDynamicColorScheme(context: Context): ColorScheme? = try {
+    dynamicColorScheme(context)
+} catch (_: SecurityException) {
+    null
+}
+
 @Composable
 fun WraiveTheme(
     dynamicColor: Boolean = true,
@@ -127,13 +134,8 @@ fun WraiveTheme(
     content: @Composable () -> Unit
 ) {
     val context = LocalContext.current
-    val scheme = remember(dynamicColor, context) {
-        if (dynamicColor) {
-            dynamicColorScheme(context) ?: fallbackScheme
-        } else {
-            fallbackScheme
-        }
-    }
+    val dynamicScheme = remember(context) { safeDynamicColorScheme(context) }
+    val scheme = if (dynamicColor) (dynamicScheme ?: fallbackScheme) else fallbackScheme
     val typography = remember(customFontPath) {
         val fontFamily = customFontPath.takeIf(String::isNotBlank)?.let { path ->
             runCatching { FontFamily(Typeface.createFromFile(path)) }.getOrNull()
