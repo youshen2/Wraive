@@ -4,17 +4,31 @@ import android.content.Context
 import android.util.LruCache
 import android.util.TypedValue
 import android.widget.TextView
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Code
+import androidx.compose.material.icons.filled.Schema
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
@@ -26,9 +40,13 @@ import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.wear.compose.material3.Icon
 import androidx.wear.compose.material3.MaterialTheme
 import androidx.wear.compose.material3.Text
+import moye.wear.wraive.ui.theme.WraiveTokens
+import moye.wear.wraive.ui.tr
 import io.noties.markwon.Markwon
 import io.noties.markwon.SoftBreakAddsNewLinePlugin
 import io.noties.markwon.ext.latex.JLatexMathPlugin
@@ -122,64 +140,148 @@ internal fun createNativeMarkwon(
 
 @Composable
 private fun CodeCard(source: String, language: String) {
-    val keywordColor = MaterialTheme.colorScheme.tertiary
-    val literalColor = MaterialTheme.colorScheme.secondary
-    val commentColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.68f)
-    val numberColor = MaterialTheme.colorScheme.primary
+    val colors = MaterialTheme.colorScheme
+    val keywordColor = colors.tertiary
+    val literalColor = colors.secondary
+    val commentColor = colors.onSurfaceVariant.copy(alpha = 0.68f)
+    val numberColor = colors.primary
     val highlighted = remember(source, keywordColor, literalColor, commentColor, numberColor) {
         highlightCode(source, keywordColor, literalColor, commentColor, numberColor)
     }
+    val lineCount = remember(source) { source.lineSequence().count() }
+    val displayLang = language.ifBlank { "code" }.lowercase()
+    var openFullscreen by remember(source) { mutableStateOf(false) }
+    val shape = RoundedCornerShape(14.dp)
+
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(10.dp))
-            .background(MaterialTheme.colorScheme.surfaceContainerHigh)
-            .padding(8.dp),
-        verticalArrangement = Arrangement.spacedBy(4.dp)
+            .clip(shape)
+            .background(colors.surfaceContainerHigh)
+            .border(BorderStroke(0.75.dp, colors.outlineVariant.copy(alpha = 0.55f)), shape)
+            .clickable { openFullscreen = true }
+            .padding(9.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp)
     ) {
-        if (language.isNotBlank()) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(20.dp)
+                    .clip(CircleShape)
+                    .background(colors.secondary.copy(alpha = 0.20f)),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(Icons.Default.Code, contentDescription = null, modifier = Modifier.size(12.dp), tint = colors.secondary)
+            }
             Text(
-                text = language.lowercase(),
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                text = displayLang,
+                color = colors.secondary,
                 style = MaterialTheme.typography.labelSmall,
-                fontWeight = FontWeight.SemiBold
+                fontWeight = FontWeight.Bold
+            )
+            Spacer(Modifier.weight(1f))
+            Text(
+                text = "$lineCount ${tr("行")} ›",
+                color = colors.onSurfaceVariant,
+                style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+                modifier = Modifier
+                    .clip(CircleShape)
+                    .background(WraiveTokens.background.copy(alpha = 0.28f))
+                    .padding(horizontal = 6.dp, vertical = 1.5.dp)
             )
         }
         Text(
             text = highlighted,
-            color = MaterialTheme.colorScheme.onSurface,
+            color = colors.onSurface,
             fontFamily = FontFamily.Monospace,
             style = MaterialTheme.typography.bodySmall,
+            maxLines = 12,
             modifier = Modifier.horizontalScroll(rememberScrollState())
         )
     }
+
+    WearReaderDialog(
+        visible = openFullscreen,
+        title = displayLang,
+        content = source,
+        badge = "完整代码",
+        icon = Icons.Default.Code,
+        monospace = true,
+        onDismiss = { openFullscreen = false }
+    )
 }
 
 @Composable
 private fun MermaidCard(source: String) {
-    Box(
-        Modifier
+    val colors = MaterialTheme.colorScheme
+    val lineCount = remember(source) { source.lineSequence().count() }
+    var openFullscreen by remember(source) { mutableStateOf(false) }
+    val shape = RoundedCornerShape(14.dp)
+
+    Column(
+        modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(10.dp))
-            .background(MaterialTheme.colorScheme.surfaceContainerHigh)
-            .padding(8.dp)
+            .clip(shape)
+            .background(colors.surfaceContainerHigh)
+            .border(BorderStroke(0.75.dp, colors.tertiary.copy(alpha = 0.30f)), shape)
+            .clickable { openFullscreen = true }
+            .padding(9.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp)
     ) {
-        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(20.dp)
+                    .clip(CircleShape)
+                    .background(colors.tertiary.copy(alpha = 0.20f)),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(Icons.Default.Schema, contentDescription = null, modifier = Modifier.size(12.dp), tint = colors.tertiary)
+            }
             Text(
                 text = "Mermaid",
-                color = MaterialTheme.colorScheme.tertiary,
+                color = colors.tertiary,
                 style = MaterialTheme.typography.labelSmall,
-                fontWeight = FontWeight.SemiBold
+                fontWeight = FontWeight.Bold
             )
+            Spacer(Modifier.weight(1f))
             Text(
-                text = source,
-                color = MaterialTheme.colorScheme.onSurface,
-                fontFamily = FontFamily.Monospace,
-                style = MaterialTheme.typography.bodySmall,
-                modifier = Modifier.horizontalScroll(rememberScrollState())
+                text = "$lineCount ${tr("行")} ›",
+                color = colors.onSurfaceVariant,
+                style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+                modifier = Modifier
+                    .clip(CircleShape)
+                    .background(WraiveTokens.background.copy(alpha = 0.28f))
+                    .padding(horizontal = 6.dp, vertical = 1.5.dp)
             )
         }
+        Text(
+            text = source,
+            color = colors.onSurface,
+            fontFamily = FontFamily.Monospace,
+            style = MaterialTheme.typography.bodySmall,
+            maxLines = 10,
+            modifier = Modifier.horizontalScroll(rememberScrollState())
+        )
     }
+
+    WearReaderDialog(
+        visible = openFullscreen,
+        title = "Mermaid",
+        content = source,
+        badge = "图表源码",
+        icon = Icons.Default.Schema,
+        monospace = true,
+        onDismiss = { openFullscreen = false }
+    )
 }
 
 private data class MarkdownSegment(

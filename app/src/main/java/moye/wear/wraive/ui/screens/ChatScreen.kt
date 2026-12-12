@@ -123,10 +123,8 @@ import moye.wear.wraive.ui.components.StageActivityCard
 import moye.wear.wraive.ui.components.ToolCallDetailDialog
 import moye.wear.wraive.ui.components.ToolCallTimelineCard
 import moye.wear.wraive.ui.components.WearActionButton
-import moye.wear.wraive.ui.components.WearBackButton
 import moye.wear.wraive.ui.components.WearFisheyeScope
-import moye.wear.wraive.ui.components.WearInfoCard
-import moye.wear.wraive.ui.components.WearListScreen
+import moye.wear.wraive.ui.components.WearReaderDialog
 import moye.wear.wraive.ui.components.WearSectionHeader
 import moye.wear.wraive.ui.components.chatMessageItems
 import moye.wear.wraive.ui.components.formatCompactTokens
@@ -591,18 +589,13 @@ fun ChatScreen(
         log = inspectingTool,
         onDismiss = { inspectingTool = null }
     )
-    viewingSummary?.let { summaryText ->
-        Dialog(visible = true, onDismissRequest = { viewingSummary = null }) {
-            WearListScreen(
-                title = "会话摘要",
-                edgeButton = { WearBackButton { viewingSummary = null } }
-            ) {
-                surfaceItem(key = "summary-card") {
-                    WearInfoCard("已压缩的早期对话", summaryText)
-                }
-            }
-        }
-    }
+    WearReaderDialog(
+        visible = viewingSummary != null,
+        title = "会话摘要",
+        content = viewingSummary.orEmpty(),
+        badge = "上下文摘要",
+        onDismiss = { viewingSummary = null }
+    )
 }
 
 @Composable
