@@ -7,5 +7,7 @@
         <item>全面优化 Wear Material 3 Expressive 视觉风格与组件动效，聊天流保持无鱼眼平整阅读</item>
         <item>新增全屏阅读器，支持字号切换，可全屏查看长回复、完整思考过程、代码块与会话摘要</item>
         <item>优化消息操作页与首页生成中状态卡片，支持回复 Token 用量与缓存命中率展示</item>
+        <item>适配小米 Watch 6 与小米 Watch 5 OS4 系统动态配色权限变更，避免启动异常</item>
+        <item>升级 Kotlin、Wear Compose、CN Wear Overlay 1.3.0 与网络等核心依赖库</item>
     </string-array>
 </resources>

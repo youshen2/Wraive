@@ -35,7 +35,7 @@ Wraive 使用 Kotlin 与 Jetpack Compose 构建，围绕手表的圆形屏幕、
 ### 环境
 
 - JDK 21。
-- Android SDK Platform 37，以及 Android SDK Build-Tools、Platform-Tools。
+- Android SDK Platform 37.1，以及 Android SDK Build-Tools、Platform-Tools。
 - Android Studio 或命令行环境；使用仓库内的 Gradle Wrapper。
 - Wear OS 手表或模拟器，应用最低 Android API 为 26。
 

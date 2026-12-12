@@ -48,6 +48,8 @@ private val englishStrings = mapOf(
     "全面优化 Wear Material 3 Expressive 视觉风格与组件动效，聊天流保持无鱼眼平整阅读" to "Refined Wear Material 3 Expressive styling and motion across screens while keeping the chat feed flat without fisheye distortion",
     "新增全屏阅读器，支持字号切换，可全屏查看长回复、完整思考过程、代码块与会话摘要" to "Added a fullscreen reader with font-size toggle for long replies, full reasoning, code blocks, and summaries",
     "优化消息操作页与首页生成中状态卡片，支持回复 Token 用量与缓存命中率展示" to "Enhanced message actions and home generating status cards with token usage and cache hit rate badges",
+    "适配小米 Watch 6 与小米 Watch 5 OS4 系统动态配色权限变更，避免启动异常" to "Adapted dynamic color permission changes on Xiaomi Watch 6 and Watch 5 OS4 to prevent startup crashes",
+    "升级 Kotlin、Wear Compose、CN Wear Overlay 1.3.0 与网络等核心依赖库" to "Upgraded Kotlin, Wear Compose, CN Wear Overlay 1.3.0, and core networking libraries",
     "模型与助手" to "Models & assistants",
     "对话工具" to "Chat tools",
     "语音" to "Voice",
