@@ -41,13 +41,13 @@ private val englishStrings = mapOf(
     "开发者头像" to "Developer avatar",
     "版本记录" to "Version history",
     "更新内容" to "What's new",
-    "增加了更多助手设置项与用量预算管理" to "Added more assistant settings and usage budget controls",
-    "增加了首页与聊天页的快捷操作入口" to "Added quick action shortcuts on the home and chat screens",
-    "修复了触觉反馈与部分模型设置未生效的问题" to "Fixed issues where haptic feedback and some model settings did not take effect",
-    "修复了部分页面删除操作样式与确认流程不一致的问题" to "Fixed inconsistent delete button styles and confirmation prompts",
-    "优化了应用整体界面风格与动效体验" to "Improved overall interface design and motion experience",
-    "优化了对话、搜索与设置的交互操作逻辑" to "Improved interaction flows across chat, search, and settings",
-    "优化了流式输出、页面切换与数据加载性能" to "Improved streaming, navigation, and data loading performance",
+    "将首页菜单移至顶部三键快捷栏，与新对话、全局搜索并列，释放首页底部空间" to "Moved the home menu into the top three-button quick bar alongside New Chat and Search, freeing the bottom edge",
+    "新增聊天左滑会话面板，支持上下文容量仪表、Token 构成明细、摘要查看与手动压缩上下文" to "Added a swipeable chat control panel with context capacity gauge, token breakdown, summary viewer, and manual context compaction",
+    "新增对话与输入页的深度思考、联网搜索、长期记忆一键切换按钮组" to "Added one-tap capability toggles for reasoning, web search, and long-term memory in chat and composer",
+    "全新升级聊天流式体验，支持实时阶段提示、思考计时字数、工具执行时间线与联网来源卡片" to "Upgraded chat streaming with live stage pills, thinking timer and length, tool call timelines, and web source cards",
+    "全面优化 Wear Material 3 Expressive 视觉风格与组件动效，聊天流保持无鱼眼平整阅读" to "Refined Wear Material 3 Expressive styling and motion across screens while keeping the chat feed flat without fisheye distortion",
+    "新增全屏阅读器，支持字号切换，可全屏查看长回复、完整思考过程、代码块与会话摘要" to "Added a fullscreen reader with font-size toggle for long replies, full reasoning, code blocks, and summaries",
+    "优化消息操作页与首页生成中状态卡片，支持回复 Token 用量与缓存命中率展示" to "Enhanced message actions and home generating status cards with token usage and cache hit rate badges",
     "模型与助手" to "Models & assistants",
     "对话工具" to "Chat tools",
     "语音" to "Voice",
@@ -430,7 +430,60 @@ private val englishStrings = mapOf(
     "高级与请求定制" to "Advanced & custom request",
     "收起高级与请求定制" to "Hide advanced & custom request",
     "描述、自定义请求头与请求体 JSON" to "Description, custom headers & body JSON",
-    "复制助手" to "Duplicate assistant"
+    "复制助手" to "Duplicate assistant",
+    "点此前往配置后开启对话" to "Tap to finish setup and start chatting",
+    "点上方加号开启新对话，或点菜单管理助手与设置。" to "Tap + above to start a chat, or open Menu to manage assistants and settings.",
+    "正在接收助手回复…" to "Receiving assistant reply…",
+    "联网参考资料" to "Web references",
+    "暂无来源" to "No sources",
+    "本条回复未附带网页引用。" to "No web citations attached to this reply.",
+    "查看 ›" to "View ›",
+    "执行中" to "Running",
+    "已完成" to "Done",
+    "工具调用" to "Tool call",
+    "调用参数" to "Arguments",
+    "错误信息" to "Error details",
+    "返回结果" to "Output",
+    "深度思考" to "Deep thinking",
+    "处理中…" to "Processing…",
+    "正在压缩上下文…" to "Compacting context…",
+    "正在压缩上下文" to "Compacting context",
+    "左滑打开面板" to "Swipe left for panel",
+    "左滑查看上下文与开关" to "Swipe left for context & toggles",
+    "会话面板" to "Session panel",
+    "上下文容量" to "Context capacity",
+    "窗口" to "Window",
+    "Token 构成" to "Token breakdown",
+    "系统与工具" to "System & tools",
+    "记忆与世界书" to "Memory & world book",
+    "历史消息" to "History",
+    "条" to "msgs",
+    "含摘要" to "Summarized",
+    "会话管理" to "Session management",
+    "查看会话摘要" to "View summary",
+    "压缩上下文" to "Compact context",
+    "总结较早消息以释放窗口" to "Summarize older messages to free window",
+    "标题、置顶、归档与导出" to "Title, pin, archive & export",
+    "助手设置" to "Assistant settings",
+    "切换模型与生成参数" to "Switch model & parameters",
+    "压缩完成" to "Compaction complete",
+    "无法压缩上下文" to "Unable to compact context",
+    "请稍后重试" to "Please try again later",
+    "知道了" to "OK",
+    "会话摘要" to "Conversation summary",
+    "上下文摘要" to "Context summary",
+    "全文阅读" to "Full text",
+    "完整推理" to "Full reasoning",
+    "完整代码" to "Full code",
+    "图表源码" to "Diagram source",
+    "字号：大 · 切标准" to "Text: Large · Normal",
+    "字号：标准 · 放大" to "Text: Normal · Large",
+    "行" to "lines",
+    "全屏" to "Reader",
+    "完整思考过程" to "Full reasoning",
+    "联网来源" to "Web sources",
+    "执行失败" to "Execution failed",
+    "查看调用参数与结果" to "Inspect arguments and result"
 )
 
 private fun english(text: String): String {
@@ -441,6 +494,15 @@ private fun english(text: String): String {
         text.startsWith("附件 · ") -> "Attachment · ${text.removePrefix("附件 · ")}"
         text.startsWith("上次同步 ") -> "Last synced ${text.removePrefix("上次同步 ")}"
         text.startsWith("质量 · ") -> "Quality · ${text.removePrefix("质量 · ")}"
+        text.startsWith("已检索 ") && text.endsWith(" 篇资料") ->
+            "Searched ${text.removePrefix("已检索 ").removeSuffix(" 篇资料")} sources"
+        text.endsWith(" 篇参考资料") -> "${text.removeSuffix(" 篇参考资料")} reference sources"
+        text.contains(" 世界书") || text.contains(" 记忆") -> text
+            .replace(" 世界书", " lore")
+            .replace(" 记忆", " memories")
+        text.startsWith("已归档 ") && text.contains("条较早消息") -> text
+            .replace("已归档 ", "Archived ")
+            .replace(" 条较早消息，预计节省约 ", " earlier messages, saving ~")
         text.contains(" 个模型") -> text.replace(" 个模型", " models")
         text.contains(" 次请求") || text.contains(" 条消息") || text.contains(" 个会话") -> text
             .replace("次请求", "requests")
